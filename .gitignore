@@ -1,0 +1,45 @@
+# dependencies
+node_modules/
+
+# environment files (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+
+# builds
+dist/
+build/
+web-build/
+
+# Expo
+.expo/
+app-example/
+
+# Native / signing
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Metro
+.metro-health-check*
+
+# logs / debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.log
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# typescript
+*.tsbuildinfo
+
+# runtime temp uploads (backend bulk upload scratch dir)
+apps/backend/uploads/

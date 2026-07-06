@@ -1,0 +1,16 @@
+{
+  "name": "explora",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Explora - fast, lightweight content discovery app (backend + admin + mobile monorepo)",
+  "workspaces": [
+    "apps/backend",
+    "apps/admin",
+    "packages/shared"
+  ],
+  "scripts": {
+    "backend": "npm start --workspace apps/backend",
+    "admin": "npm start --workspace apps/admin",
+    "mobile": "echo 'Run: cd apps/mobile && npm install && npm start'"
+  }
+}

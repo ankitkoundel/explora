@@ -1,0 +1,37 @@
+{
+  "name": "explora",
+  "version": "1.0.0",
+  "private": true,
+  "main": "node_modules/expo/AppEntry.js",
+  "scripts": {
+    "start": "expo start",
+    "android": "cross-env API_BASE=http://10.0.2.2:5000 expo start --android",
+    "ios": "cross-env API_BASE=http://localhost:5000 expo start --ios",
+    "web": "cross-env API_BASE=http://localhost:5000 expo start --web",
+    "start:lan": "cross-env API_BASE=http://192.168.0.100:5000 expo start --tunnel"
+  },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "2.1.2",
+    "@react-navigation/native": "^7.0.0",
+    "@types/react": "~19.0.10",
+    "axios": "^1.7.7",
+    "expo": "^53.0.20",
+    "expo-constants": "~17.1.7",
+    "expo-image": "~2.4.0",
+    "react": "19.0.0",
+    "react-native": "0.79.5",
+    "react-native-gesture-handler": "~2.24.0",
+    "react-native-pager-view": "6.7.1",
+    "react-native-reanimated": "~3.17.4",
+    "react-native-safe-area-context": "5.4.0",
+    "react-native-screens": "~4.11.1",
+    "typescript": "~5.8.3",
+    "expo-font": "~13.3.2",
+    "@expo/vector-icons": "^14.1.0"
+  },
+  "devDependencies": {
+    "babel-plugin-transform-remove-console": "^6.9.4",
+    "babel-preset-expo": "~13.0.0",
+    "cross-env": "^7.0.3"
+  }
+}
