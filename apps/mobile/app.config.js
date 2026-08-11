@@ -55,6 +55,7 @@ module.exports = {
 
   // 👇 Added to preload fonts properly
   plugins: [
-    "expo-font"
+    "expo-font",
+    "expo-asset"
   ],
 };
