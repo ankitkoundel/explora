@@ -10,6 +10,11 @@ const SEEN_ENABLED = Boolean(
     false
 );
 
+// How long fetched data counts as "fresh". Within this window, remounts and
+// preloads reuse cache instead of refetching. Pull-to-refresh always refetches.
+const FRESH_MS = 60 * 1000; // 1 min for feed pages
+const META_FRESH_MS = 5 * 60 * 1000; // 5 min for segments/categories
+
 // ---------- helpers ----------
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
@@ -38,57 +43,86 @@ function hasSearch(params) {
   return typeof v === "string" && v.trim().length > 0;
 }
 
-// ---------- categories: fetch fastest ----------
+// ---------- in-flight request dedupe ----------
+// If the same fetch is already running, callers await the SAME promise instead
+// of firing a duplicate network request. (Fixes the ~20x duplicate-request
+// storm observed on first load, 2026-08.)
+const inFlight = new Map(); // key -> Promise
+
+function dedupe(key, fn) {
+  const existing = inFlight.get(key);
+  if (existing) return existing;
+  const p = Promise.resolve()
+    .then(fn)
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
+}
+
+// ---------- categories: single known endpoint ----------
+// (Changed 2026-08: previously raced 3 guessed URLs, causing two guaranteed
+// 404s per load. The backend's real endpoint is /api/category/all.)
+let categoriesCache = null; // { items, ts }
+
 export async function fetchCategories() {
-  const endpoints = [
-    "/api/category/list",
-    "/api/categories/list",
-    "/api/category/all",
-  ];
-
-  const started = Date.now();
-
-  const attempts = endpoints.map(async (url) => {
-    const res = await client.get(url);
-    const raw =
-      Array.isArray(res.data) ? res.data :
-      res.data?.items ?? res.data?.data?.items ?? [];
-    const items = (raw || []).map((c, i) => ({
-      id: c._id || c.id || String(i),
-      key: c.key || c.slug || c.code || c._id || c.id || String(i),
-      name: c.name || c.label || c.title || "Category",
-      image: c.image || c.imageUrl || c.img || null,
-      position: c.position ?? c.order ?? c.index ?? i,
-    }));
-    const sorted = items.filter(Boolean).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-    if (!sorted.length) throw new Error("Empty categories");
-    return { url, items: sorted };
-  });
-
-  try {
-    const { url, items } = await Promise.any(attempts);
-    log("useSegments", `Categories via ${url} in ${Date.now() - started}ms -> ${items.length}`);
-    return items;
-  } catch (e) {
-    warn("useSegments", "Categories failed (all attempts)", e?.message);
-    return [];
+  if (categoriesCache && Date.now() - categoriesCache.ts < META_FRESH_MS) {
+    return categoriesCache.items;
   }
+  return dedupe("categories", async () => {
+    if (categoriesCache && Date.now() - categoriesCache.ts < META_FRESH_MS) {
+      return categoriesCache.items;
+    }
+    const started = Date.now();
+    try {
+      const res = await client.get("/api/category/all");
+      const raw =
+        Array.isArray(res.data) ? res.data :
+        res.data?.items ?? res.data?.data?.items ?? [];
+      const items = (raw || []).map((c, i) => ({
+        id: c._id || c.id || String(i),
+        key: c.key || c.slug || c.code || c._id || c.id || String(i),
+        name: c.name || c.label || c.title || "Category",
+        image: c.image || c.imageUrl || c.img || null,
+        position: c.position ?? c.order ?? c.index ?? i,
+      }));
+      const sorted = items
+        .filter(Boolean)
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+      categoriesCache = { items: sorted, ts: Date.now() };
+      log("useSegments", `Categories in ${Date.now() - started}ms -> ${sorted.length}`);
+      return sorted;
+    } catch (e) {
+      warn("useSegments", "Categories failed", e?.message);
+      return categoriesCache?.items || [];
+    }
+  });
 }
 
 // ---------- segments list ----------
+let segmentsCache = null; // { list, ts }
+
 export async function fetchSegments() {
-  const t0 = Date.now();
-  const { data } = await client.get("/api/segment/list");
-  const list = (Array.isArray(data) ? data : data?.items || [])
-    .filter((s) => s?.enabled)
-    .sort((a, b) => (a?.position ?? 0) - (b?.position ?? 0))
-    .map((s) => ({
-      key: s.segment,
-      label: s.effectiveLabel || s.label,
-      position: s.position ?? 0,
-    }));
-  log("useSegments", `Segments in ${Date.now() - t0}ms -> ${list.length}`);
-  return list;
+  if (segmentsCache && Date.now() - segmentsCache.ts < META_FRESH_MS) {
+    return segmentsCache.list;
+  }
+  return dedupe("segments", async () => {
+    if (segmentsCache && Date.now() - segmentsCache.ts < META_FRESH_MS) {
+      return segmentsCache.list;
+    }
+    const t0 = Date.now();
+    const { data } = await client.get("/api/segment/list");
+    const list = (Array.isArray(data) ? data : data?.items || [])
+      .filter((s) => s?.enabled)
+      .sort((a, b) => (a?.position ?? 0) - (b?.position ?? 0))
+      .map((s) => ({
+        key: s.segment,
+        label: s.effectiveLabel || s.label,
+        position: s.position ?? 0,
+      }));
+    segmentsCache = { list, ts: Date.now() };
+    log("useSegments", `Segments in ${Date.now() - t0}ms -> ${list.length}`);
+    return list;
+  });
 }
 
 // ---------- per-segment fetcher ----------
@@ -121,6 +155,9 @@ function makePageFetcher(segmentKey, baseParams) {
 // ---------- warm in-memory cache ----------
 const memoryCache = new Map(); // key: `${segmentKey}|${JSON.stringify(params)}`
 
+const isFresh = (entry, ttl = FRESH_MS) =>
+  Boolean(entry && entry.ts && Date.now() - entry.ts < ttl);
+
 // Expose a programmatic preloader to seed cache without mounting UI
 export async function preloadSegment(segmentKey, baseParams = {}) {
   const params = { ...baseParams };
@@ -128,19 +165,23 @@ export async function preloadSegment(segmentKey, baseParams = {}) {
 
   const cacheKey = `${segmentKey}|${JSON.stringify(params)}`;
   // If we already have a fresh page1, skip
-  if (memoryCache.get(cacheKey)?.items?.length) {
+  if (isFresh(memoryCache.get(cacheKey))) {
     log("useSegments", `Preload skipped (cached) -> ${segmentKey}`);
     return;
   }
-  try {
-    const fetchPage = makePageFetcher(segmentKey, params);
-    const { items, hasMore } = await fetchPage(1);
-    memoryCache.set(cacheKey, { items, page: 1, hasMore: Boolean(hasMore), ts: Date.now() });
-    log("useSegments", `Preloaded -> ${segmentKey} (${items.length})`);
-  } catch (e) {
-    // silent fail — prefetch is best-effort
-    warn("useSegments", `Preload failed -> ${segmentKey}`, e?.message);
-  }
+  // If the same preload is already running, join it instead of duplicating.
+  return dedupe(`preload|${cacheKey}`, async () => {
+    if (isFresh(memoryCache.get(cacheKey))) return;
+    try {
+      const fetchPage = makePageFetcher(segmentKey, params);
+      const { items, hasMore } = await fetchPage(1);
+      memoryCache.set(cacheKey, { items, page: 1, hasMore: Boolean(hasMore), ts: Date.now() });
+      log("useSegments", `Preloaded -> ${segmentKey} (${items.length})`);
+    } catch (e) {
+      // silent fail — prefetch is best-effort
+      warn("useSegments", `Preload failed -> ${segmentKey}`, e?.message);
+    }
+  });
 }
 
 // ---------- hook ----------
@@ -225,7 +266,12 @@ export function useSegments(segmentKey, baseParams = {}) {
       setHasMore(true);
     }
     setError(null);
-    reload();
+    // Only hit the network if the cache is stale or missing. Fresh cache means
+    // remounts (e.g. swiping back to a recent screen) render instantly with
+    // zero requests. (Changed 2026-08: previously every mount refetched.)
+    if (!isFresh(cached)) {
+      reload();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
 

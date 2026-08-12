@@ -1,14 +1,17 @@
 // src/utils/logger.js
 import Constants from "expo-constants";
 
-// Enable logs in dev; allow overrides for prod debugging.
+// Logging is OPT-IN via DEBUG_LOGS=true (see .env.example / app.config.js extra),
+// or at runtime by setting globalThis.EXPLORA_DEBUG = true.
+// Errors always print. (Changed 2026-08: previously __DEV__ forced all logs on,
+// which flooded the console and slowed dev mode.)
 const EXTRA = Constants?.expoConfig?.extra || Constants?.manifest?.extra || {};
 const FORCE = typeof globalThis !== "undefined" && !!globalThis.EXPLORA_DEBUG; // set at runtime if needed
-const ENABLED = __DEV__ || FORCE || EXTRA?.DEBUG_LOGS === true;
+const ENABLED = FORCE || EXTRA?.DEBUG_LOGS === true;
 
 // Centralized writer (avoids formatting costs when disabled)
-const write = (method, tag, msg, extra) => {
-  if (!ENABLED) return;
+const write = (method, tag, msg, extra, always = false) => {
+  if (!ENABLED && !always) return;
   try {
     const stamp = new Date().toISOString();
     const prefix = `[Explora][${tag}] ${stamp} — ${msg}`;
@@ -27,7 +30,8 @@ const write = (method, tag, msg, extra) => {
 
 export const log = (tag, msg, extra) => write("log", tag, msg, extra);
 export const warn = (tag, msg, extra) => write("warn", tag, msg, extra);
-export const error = (tag, msg, extra) => write("error", tag, msg, extra);
+// Errors are always visible, even with DEBUG_LOGS off.
+export const error = (tag, msg, extra) => write("error", tag, msg, extra, true);
 
 // ---- Tiny timing helpers (optional) ----
 const _t = new Map(); // key -> t0

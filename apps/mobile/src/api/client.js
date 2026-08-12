@@ -5,7 +5,10 @@ import { Platform } from "react-native";
 
 const EXTRA =
   Constants?.expoConfig?.extra || Constants?.manifest?.extra || {};
-const DEBUG = __DEV__ || !!EXTRA.DEBUG_LOGS;
+// Request/response logging is OPT-IN via DEBUG_LOGS=true.
+// (Changed 2026-08: previously __DEV__ forced it on, flooding the console.)
+const DEBUG = !!EXTRA.DEBUG_LOGS ||
+  (typeof globalThis !== "undefined" && !!globalThis.EXPLORA_DEBUG);
 
 const envBase =
   (EXTRA.API_BASE || process.env.API_BASE || "").trim();
@@ -69,4 +72,3 @@ client.interceptors.response.use(
 );
 
 export { client };
-

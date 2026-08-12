@@ -11,6 +11,11 @@
   "scripts": {
     "backend": "npm start --workspace apps/backend",
     "admin": "npm start --workspace apps/admin",
-    "mobile": "echo 'Run: cd apps/mobile && npm install && npm start'"
+    "mobile": "npm run dev --prefix apps/mobile",
+    "dev": "concurrently -n backend,admin,mobile -c blue,green,magenta \"npm run backend\" \"npm run admin\" \"npm run mobile\"",
+    "dev:debug": "concurrently -n backend,admin,mobile -c blue,green,magenta \"npm run backend\" \"npm run admin\" \"npm run dev:debug --prefix apps/mobile\""
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.4"
   }
 }
