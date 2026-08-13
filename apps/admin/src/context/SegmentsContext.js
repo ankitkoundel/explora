@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
-import axios from "axios";
+import client from "../api/client";
 
 const SegmentsContext = createContext();
 export const useSegments = () => useContext(SegmentsContext);
@@ -18,8 +18,7 @@ const pretty = (s) =>
     .replace(/-/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
-const API_BASE = process.env.REACT_APP_API_BASE || "http://localhost:5000";
-const ENDPOINT = `${API_BASE}/api/segment/enabled`;
+const ENDPOINT = "/api/segment/enabled"; // base URL lives in api/client.js
 
 export const SegmentsProvider = ({ children }) => {
   const [list, setList] = useState([]);
@@ -38,7 +37,7 @@ export const SegmentsProvider = ({ children }) => {
     let cancelled = false;
     setLoading(true);
     try {
-      const res = await axios.get(ENDPOINT);
+      const res = await client.get(ENDPOINT);
       if (cancelled) return;
       setList(normalize(res.data));
     } catch (err) {

@@ -10,7 +10,7 @@ import {
   FormControl,
   useToast,
 } from "@chakra-ui/react";
-import axios from "axios";
+import client from "../../api/client";
 
 const Top10Upload = () => {
   const toast = useToast();
@@ -53,7 +53,7 @@ const Top10Upload = () => {
       points.forEach((pt, idx) => formData.append(`points${idx + 1}`, pt));
       images.forEach((img, idx) => formData.append(`images${idx + 1}`, img));
 
-      const response = await axios.post("http://localhost:5000/api/top10/upload", formData);
+      const response = await client.post("/api/top10/upload", formData);
       console.log("✅ Upload Success:", response.data);
 
       toast({

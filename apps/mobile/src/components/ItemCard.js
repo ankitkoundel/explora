@@ -18,7 +18,10 @@ import { isBookmarked, toggleBookmark } from "../utils/bookmarks";
 import { buildSizedUrl } from "../utils/imageUrl";
 import { log, warn } from "../utils/logger";
 
-const FALLBACK_IMG = "https://via.placeholder.com/480x270.png?text=No+Image";
+// Self-contained fallback (1x1 gray PNG as data URI) — replaces via.placeholder.com,
+// an external service that is often down/blocked and could hang missing-image cards (audit A8).
+const FALLBACK_IMG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mPcvGvPfwAGyQLKnufG0gAAAABJRU5ErkJggg==";
 const getAspectRatio = (segmentKey) => (segmentKey === "top10" ? 2 / 3 : 16 / 9);
 
 // ---- Capsule layout constants (keep pills in sync & width-stable) ----

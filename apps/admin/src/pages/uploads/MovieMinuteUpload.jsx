@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import {
   Box, Input, Textarea, Button, Heading, VStack, FormLabel, FormControl, useToast
 } from "@chakra-ui/react";
-import axios from "axios";
+import client from "../../api/client";
 
 const MovieMinuteUpload = () => {
   const toast = useToast();
@@ -31,7 +31,7 @@ const MovieMinuteUpload = () => {
       formData.append("summary", summary);
       formData.append("image1", image);
 
-      const response = await axios.post("http://localhost:5000/api/movie-minute/upload", formData);
+      const response = await client.post("/api/movie-minute/upload", formData);
       console.log("✅ Upload Success:", response.data);
 
       toast({

@@ -1,5 +1,5 @@
 import React from "react";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./pages/Dashboard";
 import Settings from "./pages/Settings";
@@ -22,10 +22,28 @@ import TellMeWhyManager from "./pages/TellMeWhyManager";
 import Top10Manager from "./pages/Top10Manager";
 
 
+import Login from "./pages/Login";
+import { isLoggedIn } from "./api/client";
+
 // ✅ Import the SegmentsProvider context
 import { SegmentsProvider } from "./context/SegmentsContext";
 
 const App = () => {
+  const location = useLocation(); // re-renders the gate on every navigation
+
+  if (!isLoggedIn()) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  if (location.pathname === "/login") {
+    return <Navigate to="/" replace />;
+  }
+
   return (
     <SegmentsProvider>
       <div style={{ display: "flex" }}>

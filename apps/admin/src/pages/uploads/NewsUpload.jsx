@@ -9,7 +9,7 @@ import {
   Heading,
   useToast,
 } from "@chakra-ui/react";
-import axios from "axios";
+import client from "../../api/client";
 
 const NewsUpload = () => {
   const [title, setTitle] = useState("");
@@ -36,8 +36,8 @@ const NewsUpload = () => {
     formData.append("image", image);
 
     try {
-      const res = await axios.post(
-        "http://localhost:5000/api/news/upload",
+      const res = await client.post(
+        "/api/news/upload",
         formData
       );
 

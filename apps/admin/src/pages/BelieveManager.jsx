@@ -7,9 +7,9 @@ import {
   ModalBody, ModalFooter, FormControl, FormLabel, Textarea, useDisclosure,
 } from "@chakra-ui/react";
 import { SearchIcon, DeleteIcon, EditIcon } from "@chakra-ui/icons";
-import axios from "axios";
+import client from "../api/client";
 
-const API_BASE = "http://localhost:5000/api/believe"; // list, update, delete, bulk
+const API_BASE = "/api/believe"; // list, update, delete, bulk
 
 export default function BelieveManager() {
   const toast = useToast();
@@ -54,7 +54,7 @@ export default function BelieveManager() {
   const fetchList = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await axios.get(`${API_BASE}/list`, {
+      const res = await client.get(`${API_BASE}/list`, {
         params: { page, limit, q: debouncedQ },
       });
       const { items, total, totalPages } = res.data || {};
@@ -104,7 +104,7 @@ export default function BelieveManager() {
     if (!window.confirm("Delete this item? This cannot be undone.")) return;
     setBusy(true);
     try {
-      await axios.delete(`${API_BASE}/${id}`);
+      await client.delete(`${API_BASE}/${id}`);
       toast({ title: "Deleted", status: "success" });
       await fetchList();
     } catch (e) {
@@ -124,7 +124,7 @@ export default function BelieveManager() {
     if (!window.confirm(`Delete ${ids.length} selected item(s)? This cannot be undone.`)) return;
     setBusy(true);
     try {
-      await axios.post(`${API_BASE}/bulk-delete`, { ids });
+      await client.post(`${API_BASE}/bulk-delete`, { ids });
       toast({ title: `Deleted ${ids.length} item(s)`, status: "success" });
       setSelected(new Set());
       await fetchList();
@@ -157,7 +157,7 @@ export default function BelieveManager() {
       form.append("fact", editFact || "");
       if (editFile) form.append("image", editFile); // IMPORTANT: field name is "image"
 
-      await axios.put(`${API_BASE}/${editItem.id}`, form, {
+      await client.put(`${API_BASE}/${editItem.id}`, form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 

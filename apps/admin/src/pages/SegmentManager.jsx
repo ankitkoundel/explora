@@ -1,6 +1,6 @@
 // Frontend/src/pages/SegmentManager.jsx
 import React, { useEffect, useMemo, useState } from "react";
-import axios from "axios";
+import client from "../api/client";
 import {
   Badge,
   Box,
@@ -32,7 +32,7 @@ import { useSegments } from "../context/SegmentsContext";
 const API_ROOT =
   process.env.REACT_APP_API_BASE ||
   process.env.VITE_API_BASE ||
-  "http://localhost:5000";
+  "";
 const SEGMENT_API = `${API_ROOT}/api/segment`;
 
 // fallback pretty: "tell-me-why" -> "Tell Me Why"
@@ -63,7 +63,7 @@ export default function SegmentManager() {
       setLoading(true);
       const url = `${SEGMENT_API}/list`;
       console.log(`[UI] GET ${url}`);
-      const { data } = await axios.get(url, { timeout: 20000 });
+      const { data } = await client.get(url, { timeout: 20000 });
       const normalized = (data || []).map((s) => {
         const eff = (s.label && String(s.label).trim()) || pretty(s.segment);
         return { ...s, effectiveLabel: eff, _editing: false, _draft: eff };
@@ -111,7 +111,7 @@ export default function SegmentManager() {
   const handleToggle = async (segment, current) => {
     try {
       setBusy((b) => ({ ...b, [segment]: true }));
-      await axios.put(`${SEGMENT_API}/toggle/${segment}`, { enabled: !current });
+      await client.put(`${SEGMENT_API}/toggle/${segment}`, { enabled: !current });
       toast({
         title: "Segment Updated",
         description: `${pretty(segment)} is now ${!current ? "enabled" : "disabled"}.`,
@@ -158,7 +158,7 @@ export default function SegmentManager() {
 
     try {
       setBusy((b) => ({ ...b, [segment]: true }));
-      await axios.put(`${SEGMENT_API}/update/${segment}`, { label: draft });
+      await client.put(`${SEGMENT_API}/update/${segment}`, { label: draft });
       toast({
         title: "Label saved",
         description: `${pretty(segment)} → “${draft}”`,
@@ -216,7 +216,7 @@ export default function SegmentManager() {
       const ids = rows.map((s) => s._id);
       const url = `${SEGMENT_API}/reorder`;
       console.log(`[UI] POST ${url}`, ids);
-      const { data } = await axios.post(url, { ids }, { timeout: 20000 });
+      const { data } = await client.post(url, { ids }, { timeout: 20000 });
       toast({
         title: "Order saved",
         description: `Reordered ${data?.count ?? ids.length} segments`,

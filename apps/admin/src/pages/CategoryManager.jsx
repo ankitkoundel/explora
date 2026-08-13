@@ -12,7 +12,7 @@ import {
   Spinner,
 } from "@chakra-ui/react";
 import { DeleteIcon } from "@chakra-ui/icons";
-import axios from "axios";
+import client from "../api/client";
 
 const CategoryManager = () => {
   const [categories, setCategories] = useState([]);
@@ -23,7 +23,7 @@ const CategoryManager = () => {
 
   const fetchCategories = async () => {
     try {
-      const res = await axios.get("http://localhost:5000/api/category/all");
+      const res = await client.get("/api/category/all");
       setCategories(res.data);
     } catch (error) {
       console.error("Error fetching categories:", error);
@@ -51,8 +51,8 @@ const CategoryManager = () => {
 
     try {
       setLoading(true);
-      const res = await axios.post(
-        "http://localhost:5000/api/category/add-with-image",
+      const res = await client.post(
+        "/api/category/add-with-image",
         formData
       );
       toast({
@@ -79,7 +79,7 @@ const CategoryManager = () => {
 
   const handleDelete = async (id) => {
     try {
-      await axios.delete(`http://localhost:5000/api/category/${id}`);
+      await client.delete(`/api/category/${id}`);
       toast({
         title: "Category deleted.",
         status: "info",

@@ -10,7 +10,7 @@ import {
   Heading,
   useToast,
 } from "@chakra-ui/react";
-import axios from "axios";
+import client from "../../api/client";
 
 const TellUpload = () => {
   const [title, setTitle] = useState("");
@@ -39,8 +39,8 @@ const TellUpload = () => {
 
     try {
       console.log("📤 Sending Tell Me Why upload request...");
-      const res = await axios.post(
-        "http://localhost:5000/api/tell-me-why/upload",
+      const res = await client.post(
+        "/api/tell-me-why/upload",
         formData
       );
       console.log("✅ Upload response:", res.data);

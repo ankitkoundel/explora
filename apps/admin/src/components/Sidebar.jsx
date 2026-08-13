@@ -1,3 +1,4 @@
+import { logout } from "../api/client";
 import React, { useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import {
@@ -99,8 +100,17 @@ export default function Sidebar() {
       flexDir="column"
     >
       {/* Header */}
-      <Box px={5} py={4}>
+      <Box px={5} py={4} display="flex" alignItems="center" justifyContent="space-between">
         <Text fontWeight="bold">Admin Panel</Text>
+        <Text
+          fontSize="sm"
+          color="gray.400"
+          cursor="pointer"
+          _hover={{ color: "white" }}
+          onClick={logout}
+        >
+          Logout
+        </Text>
       </Box>
 
       <Divider borderColor="gray.700" />

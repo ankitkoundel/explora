@@ -36,9 +36,9 @@ import {
   useDisclosure,
 } from "@chakra-ui/react";
 import { SearchIcon, DeleteIcon, EditIcon } from "@chakra-ui/icons";
-import axios from "axios";
+import client from "../api/client";
 
-const API_BASE = "http://localhost:5000/api/movie-minute"; // list, update, delete, bulk
+const API_BASE = "/api/movie-minute"; // list, update, delete, bulk
 
 export default function MovieMinuteManager() {
   const toast = useToast();
@@ -83,7 +83,7 @@ export default function MovieMinuteManager() {
   const fetchList = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await axios.get(`${API_BASE}/list`, {
+      const res = await client.get(`${API_BASE}/list`, {
         params: { page, limit, q: debouncedQ },
       });
       const { items, total, totalPages } = res.data || {};
@@ -133,7 +133,7 @@ export default function MovieMinuteManager() {
     if (!window.confirm("Delete this item? This cannot be undone.")) return;
     setBusy(true);
     try {
-      await axios.delete(`${API_BASE}/${id}`);
+      await client.delete(`${API_BASE}/${id}`);
       toast({ title: "Deleted", status: "success" });
       await fetchList();
     } catch (e) {
@@ -153,7 +153,7 @@ export default function MovieMinuteManager() {
     if (!window.confirm(`Delete ${ids.length} selected item(s)? This cannot be undone.`)) return;
     setBusy(true);
     try {
-      await axios.post(`${API_BASE}/bulk-delete`, { ids });
+      await client.post(`${API_BASE}/bulk-delete`, { ids });
       toast({ title: `Deleted ${ids.length} item(s)`, status: "success" });
       setSelected(new Set());
       await fetchList();
@@ -186,7 +186,7 @@ export default function MovieMinuteManager() {
       form.append("summary", editSummary || "");
       if (editFile) form.append("image1", editFile); // IMPORTANT: field name is image1
 
-      await axios.put(`${API_BASE}/${editItem.id}`, form, {
+      await client.put(`${API_BASE}/${editItem.id}`, form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 

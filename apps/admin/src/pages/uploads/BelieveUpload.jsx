@@ -8,7 +8,7 @@ import {
   Heading,
   useToast,
 } from "@chakra-ui/react";
-import axios from "axios";
+import client from "../../api/client";
 
 const BelieveUpload = () => {
   const [title, setTitle] = useState("");
@@ -35,8 +35,8 @@ const BelieveUpload = () => {
     formData.append("image", image);
 
     try {
-      const response = await axios.post(
-        "http://localhost:5000/api/believe/upload",
+      const response = await client.post(
+        "/api/believe/upload",
         formData
       );
 

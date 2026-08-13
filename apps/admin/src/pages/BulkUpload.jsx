@@ -1,12 +1,12 @@
 // src/pages/BulkUpload.jsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import client from "../api/client";
 import {
   Box, Heading, VStack, Input, Button, Text, Select,
   Progress, HStack, useToast, Code, Badge
 } from "@chakra-ui/react";
 
 // 🔧 Point to your API
-const API_BASE = process.env.REACT_APP_API_BASE || "http://localhost:5000";
 
 const BulkUpload = () => {
   const toast = useToast();
@@ -64,8 +64,8 @@ const BulkUpload = () => {
     console.log("[BulkUpload:UI] startPolling uploadId:", id);
     pollTimer.current = setInterval(async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/bulk-upload/progress/${id}`);
-        const data = await res.json();
+        const res = await client.get(`/api/bulk-upload/progress/${id}`);
+        const data = res.data;
         console.log("[BulkUpload:UI] poll:", data);
 
         const pct =
@@ -98,8 +98,8 @@ const BulkUpload = () => {
       console.log("[BulkUpload:UI] Upload start. Segment:", segment, "File:", file.name);
 
       // 1) Init uploadId
-      const initRes = await fetch(`${API_BASE}/api/bulk-upload/init`, { method: "POST" });
-      const { uploadId: idFromServer } = await initRes.json();
+      const initRes = await client.post(`/api/bulk-upload/init`);
+      const { uploadId: idFromServer } = initRes.data;
       console.log("[BulkUpload:UI] Received uploadId:", idFromServer);
       setUploadId(idFromServer);
       startPolling(idFromServer);
@@ -108,12 +108,12 @@ const BulkUpload = () => {
       const form = new FormData();
       form.append("file", file);
 
-      console.log("[BulkUpload:UI] POST ->", `${API_BASE}/api/bulk-upload/${segment}?uploadId=${idFromServer}`);
-      const res = await fetch(
-        `${API_BASE}/api/bulk-upload/${segment}?uploadId=${idFromServer}`,
-        { method: "POST", body: form }
+      console.log("[BulkUpload:UI] POST ->", `/api/bulk-upload/${segment}?uploadId=${idFromServer}`);
+      const res = await client.post(
+        `/api/bulk-upload/${segment}?uploadId=${idFromServer}`,
+        form
       );
-      const data = await res.json();
+      const data = res.data;
       console.log("[BulkUpload:UI] Server response:", data);
 
       // 3) Show result
@@ -147,16 +147,13 @@ const BulkUpload = () => {
   // NEW: robust downloader (blob) so it works with auth/proxies too
   const handleDownloadReport = async () => {
     if (!reportUrl) return;
-    const href = reportUrl.startsWith("http")
-      ? reportUrl
-      : `${API_BASE}${reportUrl}`;
+    const href = reportUrl; // client resolves relative URLs against the API base
 
     console.log("[BulkUpload:UI] Download report clicked:", href);
 
     try {
-      const res = await fetch(href);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
+      const res = await client.get(href, { responseType: "blob" });
+      const blob = res.data;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
