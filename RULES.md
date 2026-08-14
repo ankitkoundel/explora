@@ -18,6 +18,10 @@
 - **R4 — Small steps, working state.** Every session must end with the project in a runnable
   state. Never leave the codebase half-migrated across a session boundary without a note in
   CHANGELOG.md describing exactly where it stands.
+- **R5a — One step per message.** When guiding the owner through any hands-on
+  procedure (installs, verification tours, migrations), give ONE step per
+  message and wait for confirmation before the next. The owner has explicitly
+  set this working style; multi-step walls of instructions are a rule violation.
 - **R5 — Plain language.** The owner is not a programmer. Explain every change in
   non-technical terms: what it does, why it matters, how to verify it. Provide exact
   copy-paste commands for anything the owner must run.

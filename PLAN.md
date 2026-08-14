@@ -1,5 +1,10 @@
 # PLAN.md — Explora Master Plan
 
+> **STATUS (2026-08-14):** Phase 0 ✅ · Phase 1 ✅ · Phase 2: 2A ✅ 2B ✅ 2C ✅, 2D pending.
+> Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
+> Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
+> docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
+>
 > **Read this first.** This document is the single source of truth for the Explora project.
 > It is written so that ANY AI model or human developer can continue the work without prior
 > context. If you are an AI assistant reading this: read PLAN.md and RULES.md completely
@@ -128,7 +133,7 @@ These are the problems that exist in the codebase as uploaded. Each phase in sec
 resolves specific findings. IDs are referenced throughout.
 
 ### Critical
-- **F1 — No dependency manifests.** Zero `package.json` files anywhere. Project cannot be
+- **F1 (resolved with owner's real manifests, not reconstruction) — No dependency manifests.** Zero `package.json` files anywhere. Project cannot be
   installed or run. Dependencies must be reconstructed (list in section 8).
 - **F2 — No authentication.** Every admin endpoint (upload, edit, delete, bulk-delete) is
   publicly callable. Anyone with the server URL can wipe all content.
@@ -285,7 +290,7 @@ phase 2.
 Work strictly in order. Do not start a phase until the previous one's acceptance criteria
 pass. One phase ≈ one or a few focused sessions.
 
-### Phase 0 — Resurrect & baseline (fixes F1, F12, F14, F21)
+### ✅ Phase 0 — Resurrect & baseline (fixes F1, F12, F14, F21) — DONE 2026-08-11
 - Create monorepo structure (section 3), move code, delete dead files (section 3 deletions).
 - Write all `package.json` files with pinned dependencies (section 8).
 - `.env.example` for backend + admin + mobile; `.gitignore`; README quickstart.
@@ -293,7 +298,7 @@ pass. One phase ≈ one or a few focused sessions.
 - Initialize git, first commit, push to GitHub (section 9).
 - **Accept when:** a fresh clone + `npm install` + documented commands start all three apps.
 
-### Phase 1 — Security & contract foundation (fixes F2, F13, F17, F18, F19, F23)
+### ✅ Phase 1 — Security & contract foundation — DONE 2026-08-13 (see CHANGELOG)
 - Add auth: single admin user (env-configured credentials → bcrypt hash), JWT login,
   auth middleware on all `/admin` routes.
 - Introduce `/api/v1` envelope + central error handler + zod validation + rate limiting +
@@ -304,6 +309,10 @@ pass. One phase ≈ one or a few focused sessions.
   admin works end-to-end via the single client.
 
 ### Phase 2 — Decouple: the content engine (fixes F3, F4, F22)
+**Executed as four stages: 2A backend engine ✅ · 2B mobile→v1 ✅ · 2C admin
+rebuild (Vite + generic manager) ✅ · 2D legacy-route removal — PENDING.**
+Owner decision implemented: categories for ALL segments. Extra scope delivered
+early: cursor pagination + batched S3 deletes (originally Phase 3 items).
 - Build registry + model factory + generic controller/router per section 6.
 - Keep legacy routes mounted temporarily, marked deprecated, until clients migrate.
 - Migrate admin to generic `ContentManager`/`UploadForm`.

@@ -5,7 +5,7 @@ Fast, lightweight content-discovery app. Monorepo with three parts:
 | Folder          | What it is                          | Start command |
 |-----------------|-------------------------------------|---------------|
 | `apps/backend`  | API server (Node/Express + MongoDB) | `npm run backend` (from repo root) |
-| `apps/admin`    | Admin panel (React)                 | `npm run admin` (from repo root) |
+| `apps/admin`    | Admin panel (React + Vite)          | `npm run admin` (from repo root) |
 | `apps/mobile`   | User app (Expo / React Native)      | `cd apps/mobile && npm install && npm start` |
 
 **Before doing anything else, read `PLAN.md` (what we're building and why) and
@@ -18,9 +18,16 @@ Fast, lightweight content-discovery app. Monorepo with three parts:
 3. In `apps/mobile`: `npm install` (the mobile app installs separately — see docs/DECISIONS.md).
 4. Copy each `.env.example` to `.env` in the same folder and fill in real values
    (`apps/backend/.env` is required for the backend to start).
-5. Start the backend: `npm run backend` → check http://localhost:5000/health
-6. Start the admin: `npm run admin` → opens http://localhost:3000
-7. Start the mobile app: `cd apps/mobile && npm start`, then scan the QR with Expo Go.
+5. **Security setup (required — the backend refuses to start without it):**
+   generate a JWT secret and an admin password hash and add them to
+   `apps/backend/.env` — full steps in `apps/backend/.env.example` (uses
+   `node apps/backend/scripts/hash-password.js "your-password"`).
+6. Start EVERYTHING with one command from the root: `npm run dev`
+   (`npm run dev:debug` = same with full mobile logging).
+   Individually: `npm run backend` / `npm run admin` / `npm run mobile`.
+7. Backend: http://localhost:5000/health → admin: http://localhost:3000 (login
+   with your admin credentials) → mobile: open in Expo Go (SDK 53 build) via
+   recents or exp://<your-LAN-IP>:8081.
 
 ## Project status
 
