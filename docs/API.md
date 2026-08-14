@@ -15,7 +15,7 @@ removed in stage 2D. Every endpoint change updates this file in the same commit.
 ```
 
 Error codes in use: `UNKNOWN_SEGMENT`, `NOT_FOUND`, `BAD_ID`, `BAD_QUERY`,
-`BAD_CURSOR`, `VALIDATION`, `USE_LEGACY` (temporary, top10 writes until 2C),
+`BAD_CURSOR`, `VALIDATION`, `UPLOAD` (bad/oversized image),
 `INTERNAL`. Auth failures come from the global gate as
 `{ error, code: NO_TOKEN | BAD_TOKEN | TOKEN_EXPIRED }` with HTTP 401.
 
@@ -67,9 +67,14 @@ POST   /api/v1/admin/content/:segment/bulk-delete   { ids: [1..200] }
 POST   /api/auth/login                           { username, password } -> { token }
 ```
 
-top10 exception (until 2C): `POST/PUT` return `USE_LEGACY`; top10 create/update
-continue on `/api/top10/*`. Delete/bulk-delete for top10 work on v1 (and clean up
-all 10 images per item, batched).
+top10 on v1 (since 2C): create/update use multipart fields `title`, `category`,
+`points` (JSON array of 10 strings) and files `image0..image9` (all 10 required
+on create; any subset replaces slots on update). `USE_LEGACY` no longer exists.
+
+Also since 2C:
+- `GET /api/v1/admin/stats` -> data: { total, perSegment, categories,
+  uncategorizedPerSegment } (real dashboard numbers, audit A9)
+- EVERYTHING under /api/v1/admin requires the Bearer token, GETs included.
 
 ## Legacy endpoints (deprecated — do not build against)
 

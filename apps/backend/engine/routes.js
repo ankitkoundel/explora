@@ -39,14 +39,35 @@ publicRouter.get("/content/:segment", ctrl.listPublic);
 publicRouter.get("/content/:segment/:id", ctrl.getOne);
 
 /* -------------------------------- admin -------------------------------- */
+// upload.any() accepts both the single "image" field and top10's image0..image9;
+// this shim restores req.file for the single-image path.
+function normalizeSingleImage(req, _res, next) {
+  if (!req.file && Array.isArray(req.files)) {
+    req.file = req.files.find((f) => f.fieldname === "image") || null;
+  }
+  next();
+}
 const adminRouter = express.Router();
+// v1/admin is fully private — GETs included (stats, listings). The Phase 1
+// global gate only covers writes; this covers the rest.
+const { requireAuth } = require("../middleware/auth");
+adminRouter.use(requireAuth);
 
+adminRouter.get("/stats", ctrl.adminStats);
 adminRouter.get("/content/:segment", ctrl.listAdmin);
-adminRouter.post("/content/:segment", upload.single("image"), ctrl.createItem);
-adminRouter.put("/content/:segment/:id", upload.single("image"), ctrl.updateItem);
+adminRouter.post("/content/:segment", upload.any(), normalizeSingleImage, ctrl.createItem);
+adminRouter.put("/content/:segment/:id", upload.any(), normalizeSingleImage, ctrl.updateItem);
 adminRouter.delete("/content/:segment/:id", ctrl.deleteItem);
 adminRouter.post("/content/:segment/bulk-delete", ctrl.bulkDelete);
-adminRouter.use(upload.handleMulterError);
+adminRouter.use((err, _req, res, next) => {
+  // Only translate genuine upload errors here; everything else falls through
+  // to the v1 envelope handler.
+  if (err && (err.name === "MulterError" || /image uploads/.test(err.message || ""))) {
+    const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    return ctrl.fail(res, status, "UPLOAD", err.message || "Upload failed");
+  }
+  return next(err);
+});
 
 /* --------------------------- error wrapping ---------------------------- */
 // Any uncaught error inside v1 becomes a clean envelope (not an HTML page).

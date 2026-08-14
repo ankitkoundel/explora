@@ -1,46 +1,58 @@
-// src/pages/Dashboard.jsx
+// Real numbers from /api/v1/admin/stats (audit A9: previous dashboard showed
+// fabricated placeholders).
+import React, { useEffect, useState } from "react";
+import { Box, Flex, Heading, SimpleGrid, Spinner, Stat, StatLabel, StatNumber, Table, Tbody, Td, Text, Th, Thead, Tr } from "@chakra-ui/react";
+import { SEGMENTS } from "@explora/shared";
+import client from "../api/client";
 
-import React from "react";
-import {
-  Box,
-  Heading,
-  Text,
-  SimpleGrid,
-  Stat,
-  StatLabel,
-  StatNumber,
-  StatHelpText,
-} from "@chakra-ui/react";
+export default function Dashboard() {
+  const [stats, setStats] = useState(null);
+  const [error, setError] = useState(null);
 
-const Dashboard = () => {
+  useEffect(() => {
+    client.get("/api/v1/admin/stats")
+      .then((r) => setStats(r.data.data))
+      .catch((e) => setError(e?.response?.data?.error?.message || e.message));
+  }, []);
+
+  if (error) return <Text color="red.500">Stats failed: {error}</Text>;
+  if (!stats) return <Spinner />;
+
+  const uncategorizedTotal = Object.values(stats.uncategorizedPerSegment || {}).reduce((a, b) => a + b, 0);
+
   return (
-    <Box p={6}>
-      <Heading fontSize="2xl" mb={4}>
-        Admin Dashboard
-      </Heading>
-      <Text mb={6}>Welcome to the Explora Admin Panel. Here's an overview:</Text>
-
-      <SimpleGrid columns={{ base: 1, md: 2, lg: 3 }} spacing={6}>
-        <Stat p={4} shadow="md" border="1px solid #e2e8f0" borderRadius="md">
-          <StatLabel>Total Articles</StatLabel>
-          <StatNumber>128</StatNumber>
-          <StatHelpText>+15 this week</StatHelpText>
-        </Stat>
-
-        <Stat p={4} shadow="md" border="1px solid #e2e8f0" borderRadius="md">
-          <StatLabel>Categories</StatLabel>
-          <StatNumber>12</StatNumber>
-          <StatHelpText>3 new added</StatHelpText>
-        </Stat>
-
-        <Stat p={4} shadow="md" border="1px solid #e2e8f0" borderRadius="md">
-          <StatLabel>Drafts</StatLabel>
-          <StatNumber>9</StatNumber>
-          <StatHelpText>Pending review</StatHelpText>
-        </Stat>
+    <Box>
+      <Heading size="lg" mb={4}>Dashboard</Heading>
+      <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4} mb={6}>
+        <StatCard label="Total content items" value={stats.total} />
+        <StatCard label="Categories" value={stats.categories} />
+        <StatCard label="Uncategorized items" value={uncategorizedTotal} hint="assign categories via each manager's Edit" />
       </SimpleGrid>
+      <Heading size="md" mb={2}>Per segment</Heading>
+      <Table size="sm" maxW="480px">
+        <Thead><Tr><Th>Segment</Th><Th isNumeric>Items</Th><Th isNumeric>Uncategorized</Th></Tr></Thead>
+        <Tbody>
+          {SEGMENTS.map((s) => (
+            <Tr key={s.key}>
+              <Td>{s.label}</Td>
+              <Td isNumeric>{stats.perSegment?.[s.key] ?? 0}</Td>
+              <Td isNumeric>{stats.uncategorizedPerSegment?.[s.key] ?? 0}</Td>
+            </Tr>
+          ))}
+        </Tbody>
+      </Table>
     </Box>
   );
-};
+}
 
-export default Dashboard;
+function StatCard({ label, value, hint }) {
+  return (
+    <Box borderWidth="1px" borderRadius="lg" p={4}>
+      <Stat>
+        <StatLabel>{label}</StatLabel>
+        <StatNumber>{value}</StatNumber>
+        {hint ? <Text fontSize="xs" color="gray.500">{hint}</Text> : null}
+      </Stat>
+    </Box>
+  );
+}

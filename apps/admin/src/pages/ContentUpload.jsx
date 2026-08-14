@@ -1,0 +1,115 @@
+// Admin/src/pages/ContentUpload.jsx
+// ONE upload form for every segment (replaces six pages). Top10 gets its full
+// 10-point + 10-image form; everything else a single image. Categories for all.
+import React, { useEffect, useMemo, useState } from "react";
+import { useParams } from "react-router-dom";
+import {
+  Box, Button, Flex, Heading, Image, Input, Select, Text, Textarea, useToast,
+} from "@chakra-ui/react";
+import { getSegmentMeta } from "@explora/shared";
+import client from "../api/client";
+
+export default function ContentUpload() {
+  const { segment } = useParams();
+  const meta = getSegmentMeta(segment);
+  const toast = useToast();
+
+  const empty = useMemo(() => {
+    const f = { category: "" };
+    if (meta) for (const fld of meta.fields) f[fld.name] = "";
+    if (meta?.image === "array10") f.points = Array(10).fill("");
+    return f;
+  }, [meta]);
+
+  const [form, setForm] = useState(empty);
+  const [imageFile, setImageFile] = useState(null);
+  const [slotFiles, setSlotFiles] = useState({});
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [categories, setCategories] = useState([]);
+
+  useEffect(() => { setForm(empty); setImageFile(null); setSlotFiles({}); setPreview(null); }, [segment, empty]);
+  useEffect(() => {
+    client.get("/api/v1/categories").then((r) => setCategories(r.data.data || [])).catch(() => {});
+  }, []);
+
+  if (!meta) return <Heading size="md">Unknown segment: {segment}</Heading>;
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      for (const fld of meta.fields) fd.append(fld.name, form[fld.name] ?? "");
+      fd.append("category", form.category ?? "");
+      if (meta.image === "array10") {
+        fd.append("points", JSON.stringify(form.points.map((p) => String(p ?? ""))));
+        for (let i = 0; i < 10; i++) if (slotFiles[i]) fd.append(`image${i}`, slotFiles[i]);
+      } else if (imageFile) {
+        fd.append("image", imageFile);
+      }
+      const res = await client.post(`/api/v1/admin/content/${segment}`, fd);
+      toast({ status: "success", title: `${meta.label} created`, description: res.data.data[meta.primary] });
+      setForm(empty); setImageFile(null); setSlotFiles({}); setPreview(null);
+    } catch (e) {
+      toast({
+        status: "error", title: "Create failed", duration: 6000,
+        description: e?.response?.data?.error?.message || e.message,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Box maxW="720px">
+      <Heading size="lg" mb={4}>Upload {meta.label}</Heading>
+
+      {meta.fields.map((fld) => (
+        <Box key={fld.name} mb={3}>
+          <Text fontWeight="semibold" mb={1}>{fld.label}{fld.required ? " *" : ""}</Text>
+          {fld.type === "textarea" ? (
+            <Textarea value={form[fld.name]} onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })} />
+          ) : (
+            <Input value={form[fld.name]} onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })} />
+          )}
+        </Box>
+      ))}
+
+      <Box mb={3}>
+        <Text fontWeight="semibold" mb={1}>Category{meta.categoryRequired ? " *" : " (optional)"}</Text>
+        <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}
+          placeholder={meta.categoryRequired ? "Select category" : "No category"}>
+          {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+        </Select>
+      </Box>
+
+      {meta.image === "array10" ? (
+        <Box mb={4}>
+          <Text fontWeight="semibold" mb={2}>10 points, each with its image *</Text>
+          {form.points.map((p, i) => (
+            <Flex key={i} gap={2} mb={2} align="center">
+              <Text w="24px" color="gray.500">{i + 1}.</Text>
+              <Input placeholder={`Point ${i + 1}`} value={p} onChange={(e) => {
+                const pts = [...form.points]; pts[i] = e.target.value; setForm({ ...form, points: pts });
+              }} />
+              <Input type="file" accept="image/*" w="220px" p={1}
+                onChange={(e) => setSlotFiles({ ...slotFiles, [i]: e.target.files?.[0] || null })} />
+            </Flex>
+          ))}
+        </Box>
+      ) : (
+        <Box mb={4}>
+          <Text fontWeight="semibold" mb={1}>Image *</Text>
+          <Input type="file" accept="image/*" p={1} onChange={(e) => {
+            const f = e.target.files?.[0] || null;
+            setImageFile(f);
+            setPreview(f ? URL.createObjectURL(f) : null);
+          }} />
+          {preview && <Image src={preview} alt="preview" mt={2} maxH="160px" borderRadius="md" />}
+        </Box>
+      )}
+
+      <Button colorScheme="teal" onClick={submit} isLoading={busy}>Create</Button>
+    </Box>
+  );
+}

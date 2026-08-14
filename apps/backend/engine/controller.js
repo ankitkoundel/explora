@@ -139,6 +139,7 @@ async function listAdmin(req, res) {
 
 /** Build+validate a document body from registry config (create or update). */
 function pickBody(cfg, body, { partial = false } = {}) {
+  body = body || {};
   const out = {};
   const errors = [];
   for (const [name, def] of Object.entries(cfg.fields)) {
@@ -168,8 +169,7 @@ async function createItem(req, res) {
   const segment = req.params.segment;
   const cfg = getSegment(segment);
   if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
-  if (cfg.imageArray)
-    return fail(res, 400, "USE_LEGACY", "top10 create/update stays on the legacy route until stage 2C");
+  if (cfg.imageArray) return createArrayItem(req, res, cfg); // top10 (2C)
 
   const { out, errors } = pickBody(cfg, req.body);
   if (cfg.image?.required && !req.file) errors.push("image file is required");
@@ -186,8 +186,7 @@ async function updateItem(req, res) {
   const segment = req.params.segment;
   const cfg = getSegment(segment);
   if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
-  if (cfg.imageArray)
-    return fail(res, 400, "USE_LEGACY", "top10 create/update stays on the legacy route until stage 2C");
+  if (cfg.imageArray) return updateArrayItem(req, res, cfg); // top10 (2C)
   if (!/^[0-9a-f]{24}$/.test(req.params.id)) return fail(res, 400, "BAD_ID", "Invalid id");
 
   const Model = getModel(segment);
@@ -241,8 +240,94 @@ async function bulkDelete(req, res) {
   return ok(res, { deleted: docs.length });
 }
 
+
+/* ------------------- top10 (image-array) create/update ------------------- */
+// Multipart contract (2C): text fields title, category, points (JSON array of
+// 10 strings); files named image0..image9. Update: only provided files replace
+// their slot; old slot images are cleaned up.
+function filesByIndex(req, count) {
+  const out = new Array(count).fill(null);
+  for (const f of req.files || []) {
+    const m = /^image(\d+)$/.exec(f.fieldname);
+    if (m) {
+      const i = Number(m[1]);
+      if (i >= 0 && i < count) out[i] = f;
+    }
+  }
+  return out;
+}
+
+async function createArrayItem(req, res, cfg) {
+  const { out, errors } = pickBody(cfg, req.body);
+  const count = cfg.imageArray.count;
+  const files = filesByIndex(req, count);
+  const missing = files.filter(Boolean).length;
+  if (missing !== count) errors.push(`all ${count} images are required (got ${missing})`);
+  const points = out.points || [];
+  if (points.length !== count) errors.push(`points must have exactly ${count} entries`);
+  if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
+
+  const urls = [];
+  for (const f of files) {
+    urls.push(await processAndUpload(f.buffer, cfg.keyPrefix, cfg.imageArray));
+  }
+  out[cfg.imageArray.field] = urls;
+  const doc = await getModel(req.params.segment).create(out);
+  return ok(res, serialize(doc.toObject()));
+}
+
+async function updateArrayItem(req, res, cfg) {
+  if (!/^[0-9a-f]{24}$/.test(req.params.id)) return fail(res, 400, "BAD_ID", "Invalid id");
+  const Model = getModel(req.params.segment);
+  const existing = await Model.findById(req.params.id);
+  if (!existing) return fail(res, 404, "NOT_FOUND", "Item not found");
+
+  const { out, errors } = pickBody(cfg, req.body, { partial: true });
+  if (out.points && out.points.length !== cfg.imageArray.count)
+    errors.push(`points must have exactly ${cfg.imageArray.count} entries`);
+  if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
+
+  const count = cfg.imageArray.count;
+  const files = filesByIndex(req, count);
+  const oldUrls = [];
+  const arr = [...(existing[cfg.imageArray.field] || [])];
+  for (let i = 0; i < count; i++) {
+    if (files[i]) {
+      if (arr[i]) oldUrls.push(arr[i]);
+      arr[i] = await processAndUpload(files[i].buffer, cfg.keyPrefix, cfg.imageArray);
+    }
+  }
+  Object.assign(existing, out);
+  existing[cfg.imageArray.field] = arr;
+  await existing.save();
+  if (oldUrls.length) deleteByUrls(oldUrls);
+  return ok(res, serialize(existing.toObject()));
+}
+
+/* ------------------------------ admin stats ------------------------------ */
+// Real dashboard numbers (audit A9: the old dashboard showed fabricated ones).
+async function adminStats(_req, res) {
+  const mongoose = require("mongoose");
+  const { REGISTRY } = require("./registry");
+  const perSegment = {};
+  let total = 0;
+  for (const [key] of Object.entries(REGISTRY)) {
+    const n = await getModel(key).estimatedDocumentCount();
+    perSegment[key] = n;
+    total += n;
+  }
+  const categories = await mongoose.model("Category").estimatedDocumentCount();
+  const uncategorizedPerSegment = {};
+  for (const [key] of Object.entries(REGISTRY)) {
+    uncategorizedPerSegment[key] = await getModel(key).countDocuments({
+      $or: [{ category: "" }, { category: null }, { category: { $exists: false } }],
+    });
+  }
+  return ok(res, { total, perSegment, categories, uncategorizedPerSegment });
+}
+
 module.exports = {
   ok, fail,
   listPublic, getOne,
-  listAdmin, createItem, updateItem, deleteItem, bulkDelete,
+  listAdmin, createItem, updateItem, deleteItem, bulkDelete, adminStats,
 };

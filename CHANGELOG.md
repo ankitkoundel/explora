@@ -123,3 +123,28 @@ preloader now share identical cache keys).
 - All changed files parse-verified (babel). Runtime verified on owner device
   per INSTALL-2B checklist (v1 URLs in logs, single fetch per segment, category
   chips filter for real, top10 search works in-app).
+
+## 2026-08-14 — Phase 2, Stage 2C: admin rebuilt (Vite + generic manager)
+
+Resolves: A3/F3 admin side (12 per-segment pages -> 2 generic components),
+A9 (dashboard now shows real counts from /api/v1/admin/stats),
+A19 (CRA/react-scripts retired -> Vite 6; prod build ~10s, dev start ~1-2s),
+plus engine completion: top10 create/update on v1 (USE_LEGACY removed),
+admin GETs now require auth (found+fixed in-container: /api/v1/admin/* was
+GET-readable without a token under the Phase 1 write-only gate).
+
+- Admin toolchain: Vite 6 + @vitejs/plugin-react; entry index.html + src/main.jsx;
+  env var VITE_API_BASE (was REACT_APP_API_BASE); port stays 3000.
+- NEW generic pages: ContentManager (/manage/:segment) and ContentUpload
+  (/upload/:segment) driven by @explora/shared SEGMENTS — search, pagination,
+  edit modal with CATEGORY ASSIGNMENT, image replace (incl. per-slot for top10),
+  bulk delete. Dashboard rewritten with real stats + uncategorized counts.
+  Sidebar generated from the shared registry.
+- DELETED: 6 manager pages, 6 upload pages, CRA files (index.js, public/,
+  App.css, index.css, react-scripts config). SegmentsContext.js -> .jsx (Vite
+  requires JSX in .jsx files). packages/shared converted to ESM and now actually
+  shared (first real consumer).
+- Kept as-is (already client-based): CategoryManager, SegmentManager, BulkUpload,
+  ReorderContent, Categories, Settings, Login, FullArticle (route now /article/:id).
+- Verified in-container: engine live-tests (top10 create validation envelope,
+  401 on admin GETs, stats route), vite production build green, dev server smoke.

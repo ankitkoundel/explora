@@ -1,13 +1,13 @@
 // Admin/src/api/client.js
 // THE single API client for the admin panel.
-// - Base URL comes from REACT_APP_API_BASE (see .env.example); no hardcoded hosts.
+// - Base URL comes from VITE_API_BASE (see .env.example); no hardcoded hosts.
 // - Attaches the admin's login token to every request.
 // - On 401 (expired/invalid session) it clears the token and sends the user to /login.
 // RULES.md R10/R8: no other file may hardcode a server URL or call axios directly.
 import axios from "axios";
 
 export const API_BASE = (
-  process.env.REACT_APP_API_BASE || "http://localhost:5000"
+  import.meta.env.VITE_API_BASE || "http://localhost:5000"
 ).replace(/\/$/, "");
 
 const TOKEN_KEY = "explora_admin_token";

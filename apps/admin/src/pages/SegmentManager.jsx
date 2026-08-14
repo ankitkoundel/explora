@@ -26,14 +26,10 @@ import {
   DragHandleIcon,
   InfoOutlineIcon,
 } from "@chakra-ui/icons";
-import { useSegments } from "../context/SegmentsContext";
+import { useSegments } from "../context/SegmentsContext.jsx";
 
-/** ✅ Full URL base (Option A) */
-const API_ROOT =
-  process.env.REACT_APP_API_BASE ||
-  process.env.VITE_API_BASE ||
-  "";
-const SEGMENT_API = `${API_ROOT}/api/segment`;
+// Relative path — the shared client owns the base URL (RULES R10).
+const SEGMENT_API = `/api/segment`;
 
 // fallback pretty: "tell-me-why" -> "Tell Me Why"
 const pretty = (s) =>
