@@ -10,5 +10,4 @@ const tellMeWhySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-console.log("❓ TellMeWhyContent model loaded");
-module.exports = mongoose.model("TellMeWhyContent", tellMeWhySchema);
+module.exports = mongoose.models.TellMeWhyContent || mongoose.model("TellMeWhyContent", tellMeWhySchema);

@@ -16,4 +16,4 @@ const movieMinuteSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
-module.exports = mongoose.model("MovieMinuteContent", movieMinuteSchema);
+module.exports = mongoose.models.MovieMinuteContent || mongoose.model("MovieMinuteContent", movieMinuteSchema);

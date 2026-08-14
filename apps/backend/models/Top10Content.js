@@ -22,4 +22,4 @@ const top10Schema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model("Top10Content", top10Schema);
+module.exports = mongoose.models.Top10Content || mongoose.model("Top10Content", top10Schema);

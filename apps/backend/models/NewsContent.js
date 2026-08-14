@@ -18,5 +18,4 @@ const newsContentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-console.log("📰 NewsContent model loaded");
-module.exports = mongoose.model("NewsContent", newsContentSchema);
+module.exports = mongoose.models.NewsContent || mongoose.model("NewsContent", newsContentSchema);

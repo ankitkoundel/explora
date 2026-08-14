@@ -1,0 +1,248 @@
+// Backend/engine/controller.js
+// ONE controller for all segments (replaces six near-identical copies, F3/A3).
+// Public reads use cursor pagination (scale-safe, audit A13) and never count
+// documents (A14). Search covers every segment's searchable fields — including
+// top10, whose legacy search crashed (A11: root cause was searching a field
+// that didn't exist on its schema; the registry makes that impossible).
+const { z } = require("zod");
+const { getSegment, searchableFields, publicProjection } = require("./registry");
+const { getModel } = require("./modelFactory");
+const { processAndUpload, deleteByUrls } = require("./imageService");
+
+/* ------------------------------ envelope ------------------------------ */
+const ok = (res, data, meta) =>
+  res.json(meta ? { ok: true, data, meta } : { ok: true, data });
+const fail = (res, status, code, message) =>
+  res.status(status).json({ ok: false, error: { code, message } });
+
+/* ------------------------------ helpers ------------------------------- */
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const encodeCursor = (doc) =>
+  Buffer.from(`${new Date(doc.createdAt).toISOString()}|${doc._id}`).toString("base64url");
+
+function decodeCursor(cursor) {
+  try {
+    const [iso, id] = Buffer.from(String(cursor), "base64url").toString().split("|");
+    const d = new Date(iso);
+    if (isNaN(d.getTime()) || !/^[0-9a-f]{24}$/.test(id || "")) return null;
+    return { createdAt: d, id };
+  } catch {
+    return null;
+  }
+}
+
+function buildQuery(cfg, { q, category }) {
+  const query = {};
+  if (category && category !== "ALL") query.category = String(category);
+  if (q && String(q).trim()) {
+    const rx = new RegExp(escapeRegex(String(q).trim()), "i");
+    query.$or = searchableFields(cfg).map((f) => ({ [f]: rx }));
+  }
+  return query;
+}
+
+const serialize = (doc) => {
+  const { _id, __v, ...rest } = doc;
+  return { id: String(_id), ...rest };
+};
+
+/* ------------------------------ PUBLIC -------------------------------- */
+const ListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(20).default(20),
+  cursor: z.string().max(200).optional(),
+  q: z.string().max(200).optional(),
+  category: z.string().max(100).optional(),
+});
+
+async function listPublic(req, res) {
+  const cfg = getSegment(req.params.segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  const parsed = ListQuery.safeParse(req.query);
+  if (!parsed.success) return fail(res, 400, "BAD_QUERY", "Invalid list parameters");
+  const { limit, cursor, q, category } = parsed.data;
+
+  const query = buildQuery(cfg, { q, category });
+  if (cursor) {
+    const c = decodeCursor(cursor);
+    if (!c) return fail(res, 400, "BAD_CURSOR", "Invalid cursor");
+    query.$and = (query.$and || []).concat([
+      {
+        $or: [
+          { createdAt: { $lt: c.createdAt } },
+          { createdAt: c.createdAt, _id: { $lt: c.id } },
+        ],
+      },
+    ]);
+  }
+
+  const rows = await getModel(req.params.segment)
+    .find(query)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit + 1) // one extra to know hasMore without counting
+    .select(publicProjection(cfg))
+    .lean();
+
+  const hasMore = rows.length > limit;
+  const items = (hasMore ? rows.slice(0, limit) : rows).map(serialize);
+  const nextCursor = hasMore ? encodeCursor(rows[limit - 1]) : null;
+  return ok(res, { items }, { nextCursor, hasMore });
+}
+
+async function getOne(req, res) {
+  const cfg = getSegment(req.params.segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  if (!/^[0-9a-f]{24}$/.test(req.params.id))
+    return fail(res, 400, "BAD_ID", "Invalid id");
+  const doc = await getModel(req.params.segment)
+    .findById(req.params.id)
+    .select(publicProjection(cfg))
+    .lean();
+  if (!doc) return fail(res, 404, "NOT_FOUND", "Item not found");
+  return ok(res, serialize(doc));
+}
+
+/* ------------------------------- ADMIN -------------------------------- */
+const AdminListQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+  q: z.string().max(200).optional(),
+  category: z.string().max(100).optional(),
+  sort: z.enum(["createdAt", "updatedAt", "title"]).default("createdAt"),
+  order: z.enum(["asc", "desc"]).default("desc"),
+});
+
+async function listAdmin(req, res) {
+  const cfg = getSegment(req.params.segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  const parsed = AdminListQuery.safeParse(req.query);
+  if (!parsed.success) return fail(res, 400, "BAD_QUERY", "Invalid list parameters");
+  const { page, limit, q, category, sort, order } = parsed.data;
+
+  const sortField = sort === "title" && !cfg.fields.title ? "createdAt" : sort;
+  const query = buildQuery(cfg, { q, category });
+  const Model = getModel(req.params.segment);
+  const [total, rows] = await Promise.all([
+    Model.countDocuments(query),
+    Model.find(query)
+      .sort({ [sortField]: order === "asc" ? 1 : -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+  ]);
+  return ok(
+    res,
+    { items: rows.map(serialize) },
+    { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
+  );
+}
+
+/** Build+validate a document body from registry config (create or update). */
+function pickBody(cfg, body, { partial = false } = {}) {
+  const out = {};
+  const errors = [];
+  for (const [name, def] of Object.entries(cfg.fields)) {
+    let v = body[name];
+    if (def.type === "stringArray") {
+      if (v === undefined) continue;
+      if (typeof v === "string") {
+        try { v = JSON.parse(v); } catch { v = null; }
+      }
+      if (!Array.isArray(v)) { errors.push(`${name} must be an array`); continue; }
+      out[name] = v.map((x) => String(x ?? ""));
+      continue;
+    }
+    if (v === undefined || v === null || String(v).trim() === "") {
+      if (def.required && !partial) errors.push(`${name} is required`);
+      continue;
+    }
+    out[name] = String(v).trim().slice(0, def.maxLength || 5000);
+  }
+  const cat = body.category;
+  if (cat !== undefined) out.category = String(cat).trim();
+  else if (cfg.categoryRequired && !partial) errors.push("category is required");
+  return { out, errors };
+}
+
+async function createItem(req, res) {
+  const segment = req.params.segment;
+  const cfg = getSegment(segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  if (cfg.imageArray)
+    return fail(res, 400, "USE_LEGACY", "top10 create/update stays on the legacy route until stage 2C");
+
+  const { out, errors } = pickBody(cfg, req.body);
+  if (cfg.image?.required && !req.file) errors.push("image file is required");
+  if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
+
+  if (req.file) {
+    out[cfg.image.field] = await processAndUpload(req.file.buffer, cfg.keyPrefix, cfg.image);
+  }
+  const doc = await getModel(segment).create(out);
+  return ok(res, serialize(doc.toObject()));
+}
+
+async function updateItem(req, res) {
+  const segment = req.params.segment;
+  const cfg = getSegment(segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  if (cfg.imageArray)
+    return fail(res, 400, "USE_LEGACY", "top10 create/update stays on the legacy route until stage 2C");
+  if (!/^[0-9a-f]{24}$/.test(req.params.id)) return fail(res, 400, "BAD_ID", "Invalid id");
+
+  const Model = getModel(segment);
+  const existing = await Model.findById(req.params.id);
+  if (!existing) return fail(res, 404, "NOT_FOUND", "Item not found");
+
+  const { out, errors } = pickBody(cfg, req.body, { partial: true });
+  if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
+
+  let oldImage = null;
+  if (req.file) {
+    oldImage = existing[cfg.image.field];
+    out[cfg.image.field] = await processAndUpload(req.file.buffer, cfg.keyPrefix, cfg.image);
+  }
+  Object.assign(existing, out);
+  await existing.save();
+  if (oldImage) deleteByUrls([oldImage]); // fire-and-forget cleanup
+  return ok(res, serialize(existing.toObject()));
+}
+
+function collectImageUrls(cfg, doc) {
+  const urls = [];
+  if (cfg.image && doc[cfg.image.field]) urls.push(doc[cfg.image.field]);
+  if (cfg.imageArray && Array.isArray(doc[cfg.imageArray.field]))
+    urls.push(...doc[cfg.imageArray.field].filter(Boolean));
+  return urls;
+}
+
+async function deleteItem(req, res) {
+  const segment = req.params.segment;
+  const cfg = getSegment(segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  if (!/^[0-9a-f]{24}$/.test(req.params.id)) return fail(res, 400, "BAD_ID", "Invalid id");
+  const doc = await getModel(segment).findByIdAndDelete(req.params.id).lean();
+  if (!doc) return fail(res, 404, "NOT_FOUND", "Item not found");
+  deleteByUrls(collectImageUrls(cfg, doc));
+  return ok(res, { deleted: 1 });
+}
+
+async function bulkDelete(req, res) {
+  const segment = req.params.segment;
+  const cfg = getSegment(segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  // body.ids already validated+capped at 200 by the Phase 1 global middleware
+  const ids = (req.body.ids || []).filter((x) => /^[0-9a-f]{24}$/.test(x));
+  const Model = getModel(segment);
+  const docs = await Model.find({ _id: { $in: ids } }).lean();
+  await Model.deleteMany({ _id: { $in: ids } });
+  const urls = docs.flatMap((d) => collectImageUrls(cfg, d));
+  deleteByUrls(urls);
+  return ok(res, { deleted: docs.length });
+}
+
+module.exports = {
+  ok, fail,
+  listPublic, getOne,
+  listAdmin, createItem, updateItem, deleteItem, bulkDelete,
+};

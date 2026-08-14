@@ -20,4 +20,4 @@ const readBitesSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
-module.exports = mongoose.model("ReadBitesContent", readBitesSchema);
+module.exports = mongoose.models.ReadBitesContent || mongoose.model("ReadBitesContent", readBitesSchema);

@@ -18,5 +18,4 @@ const believeSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-console.log("📘 BelieveContent model loaded");
-module.exports = mongoose.model("BelieveContent", believeSchema);
+module.exports = mongoose.models.BelieveContent || mongoose.model("BelieveContent", believeSchema);

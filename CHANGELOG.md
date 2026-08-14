@@ -70,3 +70,34 @@ service dependency removed.
 **Owner setup required (one-time):** add JWT_SECRET, ADMIN_USERNAME,
 ADMIN_PASSWORD_HASH, ADMIN_ORIGINS to apps/backend/.env — see .env.example and
 INSTALL-PHASE1 instructions.
+
+## 2026-08-13 — Phase 2, Stage 2A: the content engine + /api/v1 (backend)
+
+Resolves/advances: F3+A3 (six-way duplication -> one engine, backend side),
+F4/A4 (API contract), A11 (top10 search safe on v1), A13 (cursor pagination),
+A14 (no counts on public lists), A17 (batched S3 deletes), A18 (single image
+pipeline), A22 (model import noise + registration guards). Owner decision
+implemented: CATEGORIES FOR ALL SEGMENTS (optional field everywhere, required
+for top10; existing docs uncategorized until assigned).
+
+- NEW `engine/`: registry.js (single source of truth for all 6 segments — real
+  field shapes verified against data), modelFactory.js (same model/collection
+  names = zero migration; adds category + createdAt/category indexes),
+  imageService.js (one Sharp->WebP->S3 pipeline + DeleteObjectsCommand batching),
+  controller.js (one list/get/create/update/delete for everything),
+  routes.js (/api/v1 public + /api/v1/admin).
+- /api/v1 mounted ALONGSIDE legacy routes; nothing existing changes behavior.
+  Engine registers models first; legacy model files now guarded
+  (mongoose.models.X ||) and reuse the richer schemas.
+- v1 scope note: top10 create/update intentionally answer USE_LEGACY until the
+  new admin form exists (stage 2C). Everything else is full CRUD on v1.
+- read-bites affiliateLink relaxed to optional (matches real data).
+- Verified in-container: 8-case suite (envelopes, unknown segment, cursor/query
+  validation, auth gate on v1 writes, USE_LEGACY, bulk-delete cap, clean error
+  envelope on failure, legacy regression) — all passing. DB-dependent behavior
+  (cursor walk, search incl. top10, category filter, CRUD) verified on owner
+  machine per INSTALL-2A checklist.
+- docs/API.md rewritten with the live v1 contract.
+
+Next: 2B (mobile -> v1, delete client hacks), 2C (admin -> Vite + generic
+ContentManager + top10 v1 writes + real dashboard), 2D (legacy removal).

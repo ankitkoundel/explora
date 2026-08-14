@@ -1,28 +1,78 @@
 # Explora API
 
-**Status:** Phase 0 — this file documents the TARGET contract (PLAN.md §5).
-The legacy endpoints below it describe what currently exists. Phase 1–2 migrate
-legacy → target. Every endpoint change must update this file in the same commit (RULES R8).
+**Status after Stage 2A (2026-08-13):** the `/api/v1` contract below is LIVE and is
+the only API new code may target (RULES R8). Legacy endpoints remain mounted for
+the current mobile app and admin panel until stages 2B/2C migrate them; legacy is
+removed in stage 2D. Every endpoint change updates this file in the same commit.
 
-## Target contract (v1)
+## Envelope (every v1 response)
 
-See PLAN.md §5 for the full specification (envelope, public endpoints, admin endpoints).
-It will be moved here in full during Phase 1.
+```jsonc
+// success
+{ "ok": true, "data": <payload>, "meta": { /* optional */ } }
+// failure
+{ "ok": false, "error": { "code": "STRING_CODE", "message": "Human readable" } }
+```
 
-## Legacy endpoints (current reality, pre-v1)
+Error codes in use: `UNKNOWN_SEGMENT`, `NOT_FOUND`, `BAD_ID`, `BAD_QUERY`,
+`BAD_CURSOR`, `VALIDATION`, `USE_LEGACY` (temporary, top10 writes until 2C),
+`INTERNAL`. Auth failures come from the global gate as
+`{ error, code: NO_TOKEN | BAD_TOKEN | TOKEN_EXPIRED }` with HTTP 401.
 
-Base: `http://<host>:5000`
+## Segments
 
-- `GET /health` — `{ ok, db }`
-- Per segment (`news`, `top10`, `movie-minute`, `read-bites`, `believe`, `tell-me-why`):
-  - `GET  /api/<segment>/list?page&limit&q&sort&order`
-  - `POST /api/<segment>/upload` (multipart)
-  - `PUT  /api/<segment>/:id` (multipart)
-  - `DELETE /api/<segment>/:id`
-  - `POST /api/<segment>/bulk-delete` `{ ids: [] }`
-- `GET/POST/PUT /api/segment/...` — segment toggles, labels, reorder
-- `GET/... /api/category/...` — category CRUD
-- `POST /api/bulk-upload/:segment` — CSV/JSON import with progress polling
+`:segment` = news | movie-minute | read-bites | believe | tell-me-why | top10
+(defined in `engine/registry.js` — the single source of truth).
 
-⚠️ Response shapes are inconsistent across legacy endpoints — that inconsistency is
-finding F4 and gets eliminated in Phase 2. Do not build new clients against legacy shapes.
+Per-segment content fields:
+- news / movie-minute: `title, summary, image`
+- read-bites: `title, summary, affiliateLink?, image`
+- believe: `title, fact, image`
+- tell-me-why: `question, answer, image`
+- top10: `title, points[10], images[10], category (required)`
+- ALL segments additionally carry `category` (optional string, "" = uncategorized),
+  `createdAt`, `updatedAt`. Items are returned with `id` (string).
+
+## Public endpoints (no auth — the mobile app's surface)
+
+```
+GET /api/v1/segments
+  -> data: [{ key, label, position }]           (enabled, ordered)
+
+GET /api/v1/categories
+  -> data: [{ id, name, image, position }]
+
+GET /api/v1/content/:segment
+  ?limit=1..20 (default 20) &cursor=<opaque> &q=<search> &category=<name|ALL>
+  -> data: { items: [...] }, meta: { nextCursor: string|null, hasMore: bool }
+  Cursor pagination (createdAt+_id). NEVER counts documents. Search matches the
+  segment's searchable fields (works for top10 too — legacy A11 bug absent here).
+
+GET /api/v1/content/:segment/:id
+  -> data: item
+
+GET /health   -> { ok, db }   (outside /api/v1; unchanged)
+```
+
+## Admin endpoints (Bearer JWT — global gate requires token on all non-GET /api)
+
+```
+GET    /api/v1/admin/content/:segment
+         ?page&limit(<=100)&q&category&sort(createdAt|updatedAt|title)&order
+         -> data: { items }, meta: { page, limit, total, totalPages }
+POST   /api/v1/admin/content/:segment            multipart: fields + image file
+PUT    /api/v1/admin/content/:segment/:id        multipart: partial fields, optional new image
+DELETE /api/v1/admin/content/:segment/:id        (deletes S3 images too, batched)
+POST   /api/v1/admin/content/:segment/bulk-delete   { ids: [1..200] }
+POST   /api/auth/login                           { username, password } -> { token }
+```
+
+top10 exception (until 2C): `POST/PUT` return `USE_LEGACY`; top10 create/update
+continue on `/api/top10/*`. Delete/bulk-delete for top10 work on v1 (and clean up
+all 10 images per item, batched).
+
+## Legacy endpoints (deprecated — do not build against)
+
+Per segment: `GET /api/<segment>/list`, `POST /upload`, `PUT /:id`, `DELETE /:id`,
+`POST /bulk-delete`; plus `/api/segment/*`, `/api/category/*`, `/api/bulk-upload/*`.
+Removal scheduled: stage 2D, after mobile (2B) and admin (2C) migrate.

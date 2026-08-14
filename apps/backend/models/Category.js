@@ -12,5 +12,4 @@ const CategorySchema = new mongoose.Schema({
   },
 });
 
-console.log("📁 Category model loaded");
-module.exports = mongoose.model("Category", CategorySchema);
+module.exports = mongoose.models.Category || mongoose.model("Category", CategorySchema);

@@ -51,5 +51,4 @@ SegmentControlSchema.statics.ensurePositions = async function () {
   if (ops.length) await this.bulkWrite(ops);
 };
 
-console.log("🧩 SegmentControl model loaded (with position + effectiveLabel)");
-module.exports = mongoose.model("SegmentControl", SegmentControlSchema);
+module.exports = mongoose.models.SegmentControl || mongoose.model("SegmentControl", SegmentControlSchema);

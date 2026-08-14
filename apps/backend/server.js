@@ -94,6 +94,12 @@ app.use((req, res, next) => {
 });
 
 /* --------------------------------- routes -------------------------------- */
+// ENGINE FIRST: registering the registry-built models before any legacy route
+// loads means the richer schemas (with category + indexes) win, and the
+// guarded legacy model files simply reuse them.
+require("./engine/modelFactory");
+const { publicRouter: v1Public, adminRouter: v1Admin } = require("./engine/routes");
+
 const authRoutes = require("./routes/authRoutes");
 const contentRoutes = require("./routes/contentRoutes");
 const top10Routes = require("./routes/top10Routes");
@@ -107,6 +113,8 @@ const segmentRoutes = require("./routes/segmentRoutes");
 const bulkUploadRoutes = require("./routes/bulkUploadRoutes");
 
 app.use("/api/auth", authRoutes);
+app.use("/api/v1", v1Public);
+app.use("/api/v1/admin", v1Admin);
 app.use("/api/content", contentRoutes);
 app.use("/api/top10", top10Routes);
 app.use("/api/movie-minute", movieMinuteRoutes);
