@@ -320,12 +320,9 @@ function SegmentResults({ segKey, query, onPick }) {
   const q = (query || "").trim();
 
   // only send search params when user typed something
-  const baseParams = useMemo(() => {
-    if (!q) return { limit: 30 };
-    return { limit: 30, q, query: q, search: q };
-  }, [q]);
+  const params = useMemo(() => (q ? { limit: 20, q } : { limit: 20 }), [q]);
 
-  const { items, loading, error, reload } = useSegmentList(segKey, { baseParams });
+  const { items, loading, error, reload } = useSegmentList(segKey, params);
 
   // client-side fallback filter (in case backend ignores q)
   const shown = useMemo(() => {

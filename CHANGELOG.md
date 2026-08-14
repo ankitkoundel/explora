@@ -101,3 +101,25 @@ for top10; existing docs uncategorized until assigned).
 
 Next: 2B (mobile -> v1, delete client hacks), 2C (admin -> Vite + generic
 ContentManager + top10 v1 writes + real dashboard), 2D (legacy removal).
+
+## 2026-08-14 — Phase 2, Stage 2B: mobile app on /api/v1
+
+Resolves: A4/F4 (client hacks deleted), A5 (category filter now real end-to-end,
+including a newly-found third defect: the picker passed category IDs while
+content stores names — categories now expose key=name), A6 (dead seen param
+removed from the wire), A7 (dead onViewableItemsChanged wiring removed),
+A11-client (top10 search exclusion deleted), residual double-fetch (screen and
+preloader now share identical cache keys).
+
+- NEW src/api/v1.js — the only place the app speaks the v1 envelope.
+- src/hooks/useSegments.js rewritten v1-native: cursor pagination
+  (nextCursor/hasMore), in-flight dedupe + 60s freshness kept, plain
+  { q, category, limit } params. Deleted: extract() multi-shape parsing,
+  retry-on-500, withoutSearch, seen param, endpoint guessing.
+- SegmentPager: hook called with plain params; dead viewability callback gone.
+- NewsScreen: meaningless sort param dropped (v1 is always newest-first).
+- SearchScreen: single q param, limit within v1 cap (was 30 with q/query/search
+  triplicate), client-side re-filter fallback removed (v1 search is trusted).
+- All changed files parse-verified (babel). Runtime verified on owner device
+  per INSTALL-2B checklist (v1 URLs in logs, single fetch per segment, category
+  chips filter for real, top10 search works in-app).

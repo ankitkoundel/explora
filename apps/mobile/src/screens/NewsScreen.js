@@ -15,7 +15,6 @@ export default function NewsScreen({
   return (
     <SegmentPager
       segmentKey={segmentKey}
-      baseParams={{ sort: "recent" }}
       category={category}
       focusItemId={focusItemId}
       onConsumeFocus={onConsumeFocus}

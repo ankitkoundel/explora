@@ -59,14 +59,10 @@ export default function SegmentPager({
     [baseParams, category]
   );
 
-  const {
-    items,
-    loading,
-    error,
-    reload,
-    onViewableItemsChanged,
-    loadMore,
-  } = useSegmentList(segmentKey, { baseParams: mergedBaseParams });
+  // v1 contract (2B): plain params — the legacy wrapper object and the dead
+  // viewability callback are gone (audit A5/A7).
+  const { items, loading, error, reload, loadMore } =
+    useSegmentList(segmentKey, mergedBaseParams);
 
   const pagerRef = useRef(null);
   const [index, setIndex] = useState(0);
@@ -343,9 +339,6 @@ useEffect(() => {
               loadMore?.();
             } catch {}
           }
-          try {
-            onViewableItemsChanged?.({ viewableItems: [{ item: curr }] });
-          } catch {}
         }}
         onPageScrollStateChanged={onStateChange}
       >
