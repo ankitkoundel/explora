@@ -1,6 +1,6 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-14):** Phase 0 ✅ · Phase 1 ✅ · Phase 2: 2A ✅ 2B ✅ 2C ✅, 2D pending.
+> **STATUS (2026-08-18):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Phase 3 next.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
@@ -309,8 +309,8 @@ pass. One phase ≈ one or a few focused sessions.
   admin works end-to-end via the single client.
 
 ### Phase 2 — Decouple: the content engine (fixes F3, F4, F22)
-**Executed as four stages: 2A backend engine ✅ · 2B mobile→v1 ✅ · 2C admin
-rebuild (Vite + generic manager) ✅ · 2D legacy-route removal — PENDING.**
+**COMPLETE. Executed as four stages: 2A backend engine ✅ · 2B mobile→v1 ✅ · 2C admin
+rebuild (Vite + generic manager) ✅ · 2D legacy-route removal ✅ (2026-08-18).**
 Owner decision implemented: categories for ALL segments. Extra scope delivered
 early: cursor pagination + batched S3 deletes (originally Phase 3 items).
 - Build registry + model factory + generic controller/router per section 6.
@@ -319,9 +319,12 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
 - Migrate mobile to `/api/v1`; DELETE the endpoint-race, retry-on-500, multi-shape parsing,
   and top10 `withoutSearch` hacks.
 - Remove legacy routes.
-- **Accept when:** all 6 segments CRUD + display correctly through the generic engine;
-  `grep` finds no per-segment controller/manager/screen duplicates; mobile API layer has
-  zero fallback hacks.
+- **Accepted 2026-08-18:** all 6 segments CRUD + display correctly through the generic
+  engine; `grep` finds no per-segment controller/manager/screen duplicates; mobile API
+  layer has zero fallback hacks. 15 legacy backend files deleted in 2D (42 → 27 JS files).
+  Three admin-only legacy route families survive by design (`/api/segment`, `/api/category`,
+  `/api/bulk-upload`) plus the six guarded `models/` wrappers that `bulkUploadRoutes.js`
+  imports — both retire in Phase 3.
 
 ### Phase 3 — Speed & scale, round 1 (fixes F5, F6, F7, F9-partial, F10)
 - Text indexes on searchable fields; `createdAt` indexes; switch app feed to cursor
@@ -330,6 +333,26 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
 - Mobile polish: verify FlatList tuning (`getItemLayout`, `windowSize`,
   `removeClippedSubviews`), expo-image caching, prefetch next page at 60% scroll.
 - Measure and record in CHANGELOG: cold start, first-feed-paint, search latency.
+- Move bulk upload onto the engine registry, then delete the six `models/` wrappers and
+  the `/api/bulk-upload` legacy family. This is the last structural duplication left.
+- **Half-built features found during the 2D audit** (full detail in `docs/REGRESSION.md`
+  "Known gaps" — each has one working half and one missing half, none caused by 2D):
+  - **Read More / full article** — owner-flagged as important. `FullArticle.jsx` reads
+    `fullArticle` and `source` from `GET /api/news/:id`; neither the fields nor the
+    endpoint ever existed. Restore by adding `fullArticle` and `readMoreUrl` to the news
+    entry in `engine/registry.js` — the generic admin form then renders the inputs and
+    the v1 detail endpoint already serves single items.
+  - **Bookmarks don't display** — `utils/bookmarks.js` saves correctly; the "Saved" panel
+    in `TabPager.js` is hardcoded empty and never calls `getBookmarks()`.
+  - **Reorder Content is a mock** — hardcoded headlines, success toast, no API call.
+    Decide: build it or delete the page.
+  - **Admin wording reaches readers** — reword the `"...Upload"` defaults in
+    `models/SegmentControl.js`.
+  - **Login path drift** — `/api/auth/login` (live) vs `/api/v1/auth/login` (PLAN §5).
+    Decide, then correct whichever document is wrong.
+- **Navigation audit** (owner-requested, separate session): no persistent "All" chip on
+  segment screens; clearing a category filter requires going back to the categories page;
+  the Android back button exits the app silently from the home state.
 - **Accept when:** search uses an index (verified with `.explain()`), feed p95 < 150 ms at
   10k docs/segment (local benchmark), no client-visible regressions.
 

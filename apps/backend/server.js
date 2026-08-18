@@ -9,7 +9,6 @@ const rateLimit = require("express-rate-limit");
 const { z } = require("zod");
 const logger = require("./utils/logger");
 const { requireAuth } = require("./middleware/auth");
-
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -94,34 +93,25 @@ app.use((req, res, next) => {
 });
 
 /* --------------------------------- routes -------------------------------- */
-// ENGINE FIRST: registering the registry-built models before any legacy route
+// ENGINE FIRST: registering the registry-built models before bulkUploadRoutes
 // loads means the richer schemas (with category + indexes) win, and the
 // guarded legacy model files simply reuse them.
 require("./engine/modelFactory");
 const { publicRouter: v1Public, adminRouter: v1Admin } = require("./engine/routes");
 
 const authRoutes = require("./routes/authRoutes");
-const contentRoutes = require("./routes/contentRoutes");
-const top10Routes = require("./routes/top10Routes");
-const movieMinuteRoutes = require("./routes/movieMinuteRoutes");
-const readBitesRoutes = require("./routes/readBitesRoutes");
-const believeRoutes = require("./routes/believeRoutes");
-const tellMeWhyRoutes = require("./routes/tellMeWhyRoutes");
-const newsRoutes = require("./routes/newsRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
 const segmentRoutes = require("./routes/segmentRoutes");
 const bulkUploadRoutes = require("./routes/bulkUploadRoutes");
 
+
 app.use("/api/auth", authRoutes);
 app.use("/api/v1", v1Public);
 app.use("/api/v1/admin", v1Admin);
-app.use("/api/content", contentRoutes);
-app.use("/api/top10", top10Routes);
-app.use("/api/movie-minute", movieMinuteRoutes);
-app.use("/api/read-bites", readBitesRoutes);
-app.use("/api/believe", believeRoutes);
-app.use("/api/tell-me-why", tellMeWhyRoutes);
-app.use("/api/news", newsRoutes);
+
+// Kept legacy routes: these serve admin-only pages not yet migrated to the
+// engine — Category Manager, Segment Manager, Bulk Upload. The six per-segment
+// content route families were deleted in Stage 2D.
 app.use("/api/category", categoryRoutes);
 app.use("/api/segment", segmentRoutes);
 app.use("/api/bulk-upload", bulkUploadRoutes);

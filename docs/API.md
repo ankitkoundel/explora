@@ -1,9 +1,10 @@
 # Explora API
 
-**Status after Stage 2A (2026-08-13):** the `/api/v1` contract below is LIVE and is
-the only API new code may target (RULES R8). Legacy endpoints remain mounted for
-the current mobile app and admin panel until stages 2B/2C migrate them; legacy is
-removed in stage 2D. Every endpoint change updates this file in the same commit.
+**Status after Stage 2D (2026-08-18):** the `/api/v1` contract below is LIVE and is
+the only content API (RULES R8). All six legacy per-segment content route families
+were deleted in Stage 2D; both clients run entirely on v1. Three legacy admin-only
+route families remain and are documented at the foot of this file. Every endpoint
+change updates this file in the same commit.
 
 ## Envelope (every v1 response)
 
@@ -54,6 +55,11 @@ GET /api/v1/content/:segment/:id
 GET /health   -> { ok, db }   (outside /api/v1; unchanged)
 ```
 
+`label` is `effectiveLabel`: the label saved in Segment Manager if one exists,
+otherwise the default in `models/SegmentControl.js`, otherwise the prettified key.
+Renaming a segment for readers is therefore a data change from the admin panel,
+not a code change.
+
 ## Admin endpoints (Bearer JWT — global gate requires token on all non-GET /api)
 
 ```
@@ -76,8 +82,29 @@ Also since 2C:
   uncategorizedPerSegment } (real dashboard numbers, audit A9)
 - EVERYTHING under /api/v1/admin requires the Bearer token, GETs included.
 
-## Legacy endpoints (deprecated — do not build against)
+Since 2D: uploads are no longer blocked when a segment is disabled. Disabling a
+segment hides it from readers (`/api/v1/segments` serves only enabled segments)
+but no longer prevents an admin from staging content for it.
 
-Per segment: `GET /api/<segment>/list`, `POST /upload`, `PUT /:id`, `DELETE /:id`,
-`POST /bulk-delete`; plus `/api/segment/*`, `/api/category/*`, `/api/bulk-upload/*`.
-Removal scheduled: stage 2D, after mobile (2B) and admin (2C) migrate.
+## Admin-only legacy routes (still live — not for new work)
+
+Three route families were kept because they serve admin pages the engine does not
+yet cover. New code must not target them.
+
+- `/api/segment/*` — Segment Manager (list, reorder, enable/disable, edit label)
+- `/api/category/*` — Category Manager
+- `/api/bulk-upload/*` — Bulk Upload (CSV/JSON import, with progress polling)
+
+`bulk-upload` still imports the six files in `models/`. Those are guarded wrappers
+that reuse the engine's schemas rather than defining competing ones, so they cost
+nothing — but they must not be deleted until bulk upload moves onto the engine
+registry (Phase 3).
+
+**Deleted in Stage 2D:** `GET /api/<segment>/list`, `POST /upload`, `PUT /:id`,
+`DELETE /:id` and `POST /bulk-delete` for all six segments, plus a dead seventh
+duplicate at `POST /api/content/top10` that had no callers. Use `/api/v1/*`.
+
+## Known drift
+
+`POST /api/auth/login` is the live route and is documented above. PLAN.md §5
+specifies `/api/v1/auth/login`. One of the two needs correcting — decision pending.

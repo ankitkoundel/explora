@@ -1,5 +1,75 @@
 # CHANGELOG
 
+## 2026-08-18 — Phase 2 Stage 2D: legacy per-segment content routes deleted
+
+**Context:** 2B and 2C moved both clients onto `/api/v1`, leaving the six original
+per-segment route families serving nobody. This stage removed them. Inventory was
+done by reading the uploaded project files rather than trusting memory (RULES R1),
+which surfaced three things the audit had not recorded — see "Discovered" below.
+
+**Done:**
+- Deleted 15 backend files:
+  - six route files — `newsRoutes.js`, `top10Routes.js`, `movieMinuteRoutes.js`,
+    `readBitesRoutes.js`, `believeRoutes.js`, `tellMeWhyRoutes.js`
+  - their six controllers — `newsController.js`, `top10Controller.js`,
+    `movieMinuteController.js`, `readBitesController.js`, `believeController.js`,
+    `tellMeWhyController.js`
+  - a dead seventh duplicate — `contentRoutes.js` + `contentController.js`, serving
+    `POST /api/content/top10`, which no client had ever called
+  - `middleware/checkSegmentEnabled.js`, orphaned once the six routes went
+- Backend file count: 42 → 27 JS files.
+- Cleaned the route section of `server.js`; the comments there now describe why the
+  three surviving legacy families are kept and why the engine must load first.
+- Added `docs/REGRESSION.md` (repeatable checklist + known gaps) and
+  `docs/fixtures/bulk-test-believe.csv` (two-row Believe import used to test bulk
+  upload without touching real content).
+
+**Kept deliberately:**
+- The six files in `models/` — `bulkUploadRoutes.js` imports all of them. They are
+  guarded wrappers reusing the engine's schemas, so they cost nothing. Deleting them
+  would have crashed the server on boot. They go when bulk upload moves to the engine
+  registry (Phase 3).
+- `/api/segment/*`, `/api/category/*`, `/api/bulk-upload/*` — these serve Segment
+  Manager, Category Manager and Bulk Upload, which the engine does not yet cover.
+
+**Method (worth repeating next time):** the seven route mounts were commented out
+first and the full app re-tested before a single file was deleted. That kept rollback
+to seven comment marks throughout the risky part, and proved the deletions were safe
+rather than assuming it. Files were then removed with `git rm` in one action.
+
+**Behaviour change (owner-accepted):** the segment-enabled upload guard is gone. An
+admin can now upload to a disabled segment. Readers are unaffected — `/api/v1/segments`
+serves only enabled segments, so the phone still hides it. Judged an improvement:
+content can be staged before a segment launches. Recorded in `docs/API.md`.
+
+**Verified after deletion:** backend boots clean; admin login, dashboard counts,
+content list/filter/search, edit, upload, delete, category add/delete, segment
+reorder/toggle/rename, and a live bulk CSV import all pass; phone shows all six
+segments, paginates, searches, and picks up a renamed label.
+
+**Discovered, not fixed** (full detail in `docs/REGRESSION.md` "Known gaps"):
+1. **Read More was never wired end to end.** `FullArticle.jsx` reads `fullArticle`
+   and `source` — fields the news schema has never had — from `GET /api/news/:id`,
+   an endpoint that was never written. `NewsUploadForm.jsx` has a "Read More URL"
+   input whose handler only calls `console.log`. Two halves, no middle; that is why
+   the feature "disappeared" with no visible break. Restoring it is two fields in
+   `engine/registry.js`, after which the generic admin form renders the inputs.
+2. **Bookmarks save but never display.** `utils/bookmarks.js` writes to device
+   storage correctly; the "Saved" panel in `TabPager.js` is hardcoded to
+   "It's Empty Here" and never calls `getBookmarks()`.
+3. **Reorder Content is a mock** — four hardcoded headlines and a success toast, no
+   API call.
+4. **Admin wording reaches readers.** `models/SegmentControl.js` defaults include
+   "News Upload" and "Top 10 Upload" — menu names served to the phone whenever a
+   segment has no saved label. Owner is renaming from Segment Manager, which
+   overrides them; the defaults themselves still need rewording.
+5. **Login path drift** — `docs/API.md` says `/api/auth/login` (live), PLAN.md §5
+   says `/api/v1/auth/login`. Decision pending.
+
+**Phase 2 acceptance met:** all six segments CRUD and display through the generic
+engine; `grep` finds no per-segment controller, manager, or screen duplicates; the
+mobile API layer has no fallback hacks.
+
 ## 2026-07-06 — Phase 0: monorepo baseline (in progress → completed this session)
 
 **Context:** Full codebase audit performed; findings recorded as F1–F24 in PLAN.md §4.
