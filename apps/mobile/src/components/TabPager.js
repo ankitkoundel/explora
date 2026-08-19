@@ -38,7 +38,8 @@ const SCREENS = {
   news: NewsScreen,
 };
 
-const LAST_INDEX = "last:index";
+const LAST_SEGMENT = "last:segment";   // segment KEY, not a page number
+const LAST_CATEGORY = "last:category"; // active filter, restored on relaunch
 const SEG_VIS = (k) => `seg:visible:${k}`;
 const USAGE_TOTAL = "usage:total";
 const USAGE_SEG = (k) => `usage:seg:${k}`;
@@ -130,46 +131,25 @@ const CategoriesPage = memo(function CategoriesPage({
   onPickCategory,
   onOpenSearch,
 }) {
-  const start = useRef({ x: 0, y: 0 });
-  const currentIndex = useMemo(() => {
-    const id = activeCategory ?? null;
-    return Math.max(0, categories.findIndex((c) => (c.key ?? c.id) === id));
-  }, [activeCategory, categories]);
-
+  // NOTE: this page deliberately installs NO touch responder. Horizontal swipe
+  // belongs to the parent PagerView (Categories is page 0, the leftmost stop;
+  // swiping right opens the first segment). An earlier responder here also
+  // claimed horizontal swipes and cycled the category filter with wraparound,
+  // so one gesture had two owners: the same swipe could page, silently change
+  // the filter, or both. Categories are chosen by tapping a tile.
+  // "All" clears the filter, so it must send null. Its id ("__all__") exists
+  // only to give React a stable key — it must never reach the API, or the
+  // backend searches for a category literally named __all__ and returns
+  // nothing.
   const pick = useCallback(
-    (c) => onPickCategory?.(c?.key ?? c?.id ?? null),
+    (c) => onPickCategory?.(c?.isAll ? null : c?.key ?? c?.id ?? null),
     [onPickCategory]
-  );
-
-  const onGrant = useCallback((e) => {
-    const t = e.nativeEvent;
-    start.current = { x: t.pageX, y: t.pageY };
-  }, []);
-  const onRelease = useCallback(
-    (e) => {
-      const t = e.nativeEvent;
-      const dx = t.pageX - start.current.x;
-      const dy = t.pageY - start.current.y;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-        const dir = dx < 0 ? "next" : "prev";
-        const len = categories.length;
-        let idx = currentIndex;
-        idx = dir === "next" ? (idx + 1) % len : (idx - 1 + len) % len;
-        pick(categories[idx]);
-      }
-    },
-    [categories, currentIndex, pick]
   );
 
   const logoLarge = require("../assets/logo_large.png");
 
   return (
-    <View
-      style={{ flex: 1, paddingTop: TOP_SAFE_PAD }}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={onGrant}
-      onResponderRelease={onRelease}
-    >
+    <View style={{ flex: 1, paddingTop: TOP_SAFE_PAD }}>
       <View style={{ alignItems: "center", paddingTop: 30, paddingBottom: 4 }}>
         <Image
           source={logoLarge}
@@ -190,16 +170,38 @@ const CategoriesPage = memo(function CategoriesPage({
       </View>
 
       <ScrollView contentContainerStyle={styles.gridWrap}>
-        {categories.map((c) => (
-          <Pressable key={c.key || c.id} style={styles.tile} onPress={() => pick(c)}>
-            <View style={styles.tileImgWrap}>
-              {!!c.image && (
-                <Image source={{ uri: c.image }} style={styles.tileImg} resizeMode="cover" />
+        {categories.map((c) => {
+          const isActive = c.isAll
+            ? !activeCategory
+            : (c.key ?? c.id) === activeCategory;
+          return (
+          <Pressable
+            key={c.id ?? c.key ?? c.name}
+            style={styles.tile}
+            onPress={() => pick(c)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isActive }}
+            accessibilityLabel={c.isAll ? "Show all categories" : `Filter by ${c.name}`}
+          >
+            <View
+              style={[
+                styles.tileImgWrap,
+                c.isAll && styles.tileAll,
+                isActive && styles.tileActive,
+              ]}
+            >
+              {c.isAll ? (
+                <Text style={styles.tileAllGlyph}>☰</Text>
+              ) : (
+                !!c.image && (
+                  <Image source={{ uri: c.image }} style={styles.tileImg} resizeMode="cover" />
+                )
               )}
             </View>
-            <Text style={styles.tileTxt}>{c.name}</Text>
+            <Text style={[styles.tileTxt, isActive && styles.tileTxtActive]}>{c.name}</Text>
           </Pressable>
-        ))}
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -215,6 +217,7 @@ function TabPagerImpl() {
   const [category, setCategory] = useState(null);
 
   const pagerRef = useRef(null);
+  const bootDone = useRef(false); // gates persistence until restore has run
   const [index, setIndex] = useState(1);
 
   const [profileOpen, setProfileOpen] = useState(false);
@@ -273,6 +276,7 @@ function TabPagerImpl() {
       vis.sort((a, b) => (posMap[a.key] ?? 0) - (posMap[b.key] ?? 0));
     }
     setSegsVisible(vis);
+    return vis;
   }, []);
 
   // boot
@@ -286,28 +290,63 @@ function TabPagerImpl() {
       segList.forEach((s, i) => (pos[s.key] = i));
       setAdminPos(pos);
       setSegsAll(segList);
-      setCategories([{ id: null, key: null, name: "All", image: null, position: -1 }, ...cats]);
+      // "All" is a control, not a category: it clears the filter. It carries a
+      // stable id so React has a real key (both fields were null before, which
+      // made key={c.key || c.id} undefined), and isAll so the tile can render
+      // as a labelled control instead of a blank image box.
+      setCategories([
+        { id: "__all__", key: null, name: "All", image: null, position: -1, isAll: true },
+        ...cats,
+      ]);
 
-      await computeVisible(segList, pos);
+      const vis = await computeVisible(segList, pos);
 
-      const lastIndexRaw = await AsyncStorage.getItem(LAST_INDEX);
-      const saved = lastIndexRaw ? parseInt(lastIndexRaw, 10) : 1;
-      const target = Number.isFinite(saved) ? Math.max(1, saved) : 1;
+      // Restore the last CATEGORY FILTER, but only if it still exists — a
+      // category deleted in the admin panel must not strand the reader on an
+      // empty feed with no visible cause.
+      const savedCat = await AsyncStorage.getItem(LAST_CATEGORY);
+      if (savedCat) {
+        // cats here are the real categories only — the "All" sentinel is added
+        // below and must not validate a saved "__all__" back into existence.
+        const stillExists = cats.some((c) => (c.key ?? c.id) === savedCat);
+        if (stillExists) {
+          setCategory(savedCat);
+          log("NAV", "restored category filter", { category: savedCat });
+        } else {
+          AsyncStorage.removeItem(LAST_CATEGORY).catch(() => {});
+          log("NAV", "saved category no longer exists \u2014 cleared", { category: savedCat });
+        }
+      }
+
+      // Restore the last SEGMENT BY KEY. Storing a page number was unsafe:
+      // usage-based reordering can move a segment between sessions, so index 3
+      // last night may be a different segment this morning. Falls back to the
+      // first segment when the saved one is hidden or gone. Never page 0 —
+      // the app must not open on Categories.
+      const savedSeg = await AsyncStorage.getItem(LAST_SEGMENT);
+      let target = 1;
+      if (savedSeg) {
+        const found = vis.findIndex((s) => s.key === savedSeg);
+        if (found >= 0) target = found + 1;
+        else log("NAV", "saved segment not visible \u2014 opening first", { segment: savedSeg });
+      }
       setIndex(target);
       requestAnimationFrame(() => pagerRef.current?.setPage?.(target));
 
       setTimeout(() => {
         const segIdx = target - 1;
-        if (segIdx >= 0 && segIdx < segsVisible.length) {
-          const next = segsVisible[segIdx + 1]?.key;
-          const prev = segsVisible[segIdx - 1]?.key;
+        if (segIdx >= 0 && segIdx < vis.length) {
+          const next = vis[segIdx + 1]?.key;
+          const prev = vis[segIdx - 1]?.key;
           next && preloadSegment(next);
           prev && preloadSegment(prev);
         }
       }, 0);
+
+      bootDone.current = true;
     })();
     return () => { mounted = false; };
-  }, [computeVisible, segsVisible.length]);
+  }, [computeVisible]);
 
   useEffect(() => {
     if (!segsAll.length) return;
@@ -325,9 +364,23 @@ function TabPagerImpl() {
     [totalPages]
   );
 
+  // Persist the segment KEY (not the page number) so usage reordering cannot
+  // land the reader on a different segment next launch. Page 0 is never saved:
+  // Categories is a waypoint, not a place to reopen on.
   useEffect(() => {
-    AsyncStorage.setItem(LAST_INDEX, String(index)).catch(() => {});
-  }, [index]);
+    if (!bootDone.current) return;
+    if (index < 1) return;
+    const key = segsVisible[index - 1]?.key;
+    if (key) AsyncStorage.setItem(LAST_SEGMENT, key).catch(() => {});
+  }, [index, segsVisible]);
+
+  // Persist the active filter. Guarded by bootDone so the initial null state
+  // cannot erase a saved filter before the restore above has run.
+  useEffect(() => {
+    if (!bootDone.current) return;
+    if (category) AsyncStorage.setItem(LAST_CATEGORY, category).catch(() => {});
+    else AsyncStorage.removeItem(LAST_CATEGORY).catch(() => {});
+  }, [category]);
 
   const onApplyVisibility = useCallback(async () => {
     await computeVisible(segsAll, adminPos);
@@ -369,6 +422,15 @@ function TabPagerImpl() {
     setSearchOpen(true);
   }, []);
 
+  // Back ladder. Each rung fires only if the ones above it do not apply, so the
+  // app exits at exactly one place: the first segment with nothing else open.
+  //   1. search overlay open      -> close it
+  //   2. search resume pending    -> reopen it
+  //   3. profile sheet open       -> close it
+  //   4. category filter active   -> clear it, stay on this segment
+  //   5. on Categories (page 0)   -> go to the first segment
+  //   6. on a later segment       -> go to the first segment
+  //   7. first segment, nothing   -> return false = let Android exit
   useEffect(() => {
     const onBack = () => {
       if (searchOpen) {
@@ -387,11 +449,32 @@ function TabPagerImpl() {
         setSearchResume(null);
         return true;
       }
+      if (profileOpen) {
+        log("NAV", "hardwareBackPress → close profile sheet");
+        setProfileOpen(false);
+        return true;
+      }
+      if (category) {
+        log("NAV", "hardwareBackPress → clear category filter", { category });
+        setCategory(null);
+        return true;
+      }
+      if (index === 0) {
+        log("NAV", "hardwareBackPress → Categories to first segment");
+        go(1);
+        return true;
+      }
+      if (index > 1) {
+        log("NAV", "hardwareBackPress → back to first segment", { from: index });
+        go(1);
+        return true;
+      }
+      log("NAV", "hardwareBackPress → exit app (first segment, nothing open)");
       return false;
     };
     const sub = BackHandler.addEventListener("hardwareBackPress", onBack);
     return () => sub.remove();
-  }, [searchOpen, searchResume, searchOrigin, go]);
+  }, [searchOpen, searchResume, searchOrigin, profileOpen, category, index, go]);
 
   // ----- keep active tab centered in the top stripe
   useEffect(() => {
@@ -602,6 +685,18 @@ const styles = StyleSheet.create({
   },
   tileImg: { width: "100%", height: "100%" },
   tileTxt: { fontSize: 15, fontWeight: "600", textAlign: "center" },
+
+  /* "All" reads as a control, not a category with a missing picture */
+  tileAll: {
+    backgroundColor: "#111",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tileAllGlyph: { color: "#fff", fontSize: 26, lineHeight: 30 },
+
+  /* the current filter is visible at a glance */
+  tileActive: { borderWidth: 3, borderColor: "#1e88e5" },
+  tileTxtActive: { color: "#1e88e5" },
 
   /* bottom ribbon */
   navSafe: { backgroundColor: "#000" },

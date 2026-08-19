@@ -1,5 +1,77 @@
 # CHANGELOG
 
+## 2026-08-19 — Navigation audit (mobile)
+
+**Context:** owner-requested session, deferred from Stage 2D. Three reported symptoms —
+no way to clear a category filter, no persistent "All" control, and the Android back
+button exiting the app silently — plus whatever else the audit turned up. All work is
+in `apps/mobile/src/components/TabPager.js`; no other file changed.
+
+**1. Back button — a ladder instead of a single case.** The handler covered only the
+search overlay and then `return false`, which in React Native means "let Android exit."
+So back exited from any segment, from Categories, and even with the Profile sheet open.
+It now walks a ladder, each rung firing only if those above do not apply:
+search overlay → search resume → profile sheet → clear active filter → Categories to
+first segment → later segment to first segment → exit. The app now exits at exactly one
+place: the first segment with nothing open. Each rung logs under `NAV`.
+
+Decided against a confirm-to-exit dialog or a "press back again" toast: exiting costs
+the reader nothing (the app reopens on the same segment and filter), and six rungs now
+sit above the exit, so it cannot be reached by accident.
+
+**2. Filter and segment now persist across restarts.** Previously neither survived a
+relaunch, and `last:index` stored a PAGE NUMBER — unsafe, because usage-based reordering
+can move a segment between sessions, so index 3 last night could be a different segment
+this morning. Replaced with two keys:
+- `last:segment` — the segment KEY, resolved to an index at boot, falling back to the
+  first segment when the saved one is hidden or deleted. Page 0 is never saved: the app
+  must never reopen on Categories.
+- `last:category` — the active filter, restored only if that category still exists. A
+  category deleted in the admin clears itself rather than stranding the reader on an
+  empty feed with no visible cause.
+A `bootDone` ref gates both writes until the restore has run; without it the initial
+null state overwrote the saved filter within milliseconds of every launch.
+
+**3. Fixed a double-boot along the way.** The boot effect listed `segsVisible.length` as
+a dependency, so it re-ran the moment `computeVisible` populated that list — refetching
+segments and categories and re-setting the page a second time. `computeVisible` now
+returns its list directly and boot runs once.
+
+**4. Removed a second owner for the horizontal swipe.** `CategoriesPage` installed its
+own touch responder that claimed horizontal swipes and cycled the category filter with
+wraparound — while the parent PagerView was also handling that gesture. One swipe, two
+owners: it could page, silently change the filter, or both. The owner's intended
+four-direction model (up/down = article, left/right = page, Categories as the leftmost
+stop) was already fully implemented by PagerView and SegmentPager, so the responder was
+redundant as well as conflicting. Deleted, with a comment so nobody re-adds one.
+
+**5. "All" is a real control now.** It was built with `id: null` and `key: null`, so
+`key={c.key || c.id}` handed React an undefined key, and with `image: null` it rendered
+as a blank grey box among picture tiles. It now carries a stable id and an `isAll` flag,
+renders dark with a ☰ glyph, and the active tile shows a blue border and label — the
+first visible indication anywhere in the app that a filter is on.
+
+**Bug found and fixed during testing (introduced by item 5).** Giving "All" the id
+`__all__` made `pick()` send that sentinel as the filter value, because it read
+`c.key ?? c.id` and All's key is null. The API then searched for a category literally
+named `__all__` and returned an empty feed, with no tile highlighted. Fixed in three
+places: `pick` short-circuits on `isAll` and sends null; the active check treats All as
+selected when no filter is set; boot validation runs against the real categories only,
+so a stale `__all__` in storage clears itself. Worth remembering — the sentinel existed
+purely to satisfy React's key requirement and leaked into application state.
+
+**Verified on device:** every back rung; segment and filter restored after force-close;
+a category deleted in the admin clearing itself on relaunch; swipe on Categories paging
+without touching the filter; All clearing the filter and highlighting correctly.
+
+**Still open (not in scope):**
+- No filter indicator on the feed itself — the blue outline only shows on the Categories
+  page. A chip in the top stripe is the remaining piece.
+- `Preload skipped (cached)` fires hundreds of times per second in the logs, sometimes 8
+  times in 10ms for one segment. The dedupe cache prevents wasted requests, but something
+  re-renders in a tight loop to ask that often. Real battery and jank cost on mid-range
+  Android; worth a performance pass in Phase 3.
+
 ## 2026-08-18 — Phase 2 Stage 2D: legacy per-segment content routes deleted
 
 **Context:** 2B and 2C moved both clients onto `/api/v1`, leaving the six original
