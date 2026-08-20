@@ -55,6 +55,10 @@ adminRouter.use(requireAuth);
 
 adminRouter.get("/stats", ctrl.adminStats);
 adminRouter.get("/content/:segment", ctrl.listAdmin);
+// Single item WITH detailOnly fields (e.g. fullArticle). The admin list is
+// projected for weight, so the edit modal must load the full document from
+// here — otherwise saving an edit would blank the article body.
+adminRouter.get("/content/:segment/:id", ctrl.adminGetOne);
 adminRouter.post("/content/:segment", upload.any(), normalizeSingleImage, ctrl.createItem);
 adminRouter.put("/content/:segment/:id", upload.any(), normalizeSingleImage, ctrl.updateItem);
 adminRouter.delete("/content/:segment/:id", ctrl.deleteItem);

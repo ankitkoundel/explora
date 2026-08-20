@@ -10,7 +10,7 @@ import {
   Tr, useDisclosure, useToast,
 } from "@chakra-ui/react";
 import { DeleteIcon, EditIcon } from "@chakra-ui/icons";
-import { getSegmentMeta } from "@explora/shared";
+import { getSegmentMeta, detailOnlyFields } from "@explora/shared";
 import client from "../api/client";
 
 const PAGE_SIZE = 10;
@@ -176,7 +176,42 @@ function EditModal({ isOpen, onClose, segment, meta, item, categories, onSaved }
   const [slotFiles, setSlotFiles] = useState({}); // top10: {index: File}
   const [busy, setBusy] = useState(false);
 
+  // DETAIL HYDRATION — do not remove.
+  // The admin LIST response omits detailOnly fields (fullArticle) to keep the
+  // table light. The row we were handed therefore has fullArticle undefined,
+  // which the initialiser above turns into "". Saving that would overwrite a
+  // stored article with an empty string — silent content loss. So when the
+  // segment has any detailOnly field we fetch the full document first and
+  // block Save until it lands.
+  const needsDetail = detailOnlyFields(segment).length > 0;
+  const [hydrating, setHydrating] = useState(needsDetail);
+  const [hydrateError, setHydrateError] = useState(null);
+
+  useEffect(() => {
+    if (!needsDetail) return;
+    let alive = true;
+    (async () => {
+      try {
+        const { data } = await client.get(`/api/v1/admin/content/${segment}/${item.id}`);
+        const full = data?.data || {};
+        if (!alive) return;
+        setForm((prev) => {
+          const next = { ...prev };
+          for (const name of detailOnlyFields(segment)) next[name] = full[name] || "";
+          return next;
+        });
+        setHydrating(false);
+      } catch (e) {
+        if (!alive) return;
+        setHydrateError(e?.response?.data?.error?.message || e.message);
+        setHydrating(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [segment, item.id, needsDetail]);
+
   const save = async () => {
+    if (hydrating || hydrateError) return; // never submit a half-loaded form
     setBusy(true);
     try {
       const fd = new FormData();
@@ -205,13 +240,37 @@ function EditModal({ isOpen, onClose, segment, meta, item, categories, onSaved }
         <ModalHeader>Edit {meta.label}</ModalHeader>
         <ModalCloseButton />
         <ModalBody>
+          {hydrating && (
+            <Flex align="center" gap={2} mb={3}>
+              <Spinner size="sm" />
+              <Text color="gray.600">Loading full content…</Text>
+            </Flex>
+          )}
+          {hydrateError && (
+            <Box mb={3} p={3} bg="red.50" borderWidth="1px" borderColor="red.200" borderRadius="md">
+              <Text color="red.700" fontWeight="semibold">Could not load the full item</Text>
+              <Text color="red.700" fontSize="sm">
+                {hydrateError} — saving is disabled so stored content is not overwritten.
+                Close and reopen to retry.
+              </Text>
+            </Box>
+          )}
           {meta.fields.map((fld) => (
             <Box key={fld.name} mb={3}>
               <Text fontWeight="semibold" mb={1}>{fld.label}</Text>
               {fld.type === "textarea" ? (
-                <Textarea value={form[fld.name]} onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })} />
+                <Textarea
+                  value={form[fld.name]}
+                  isDisabled={hydrating}
+                  rows={fld.name === "fullArticle" ? 12 : undefined}
+                  onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })}
+                />
               ) : (
-                <Input value={form[fld.name]} onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })} />
+                <Input
+                  value={form[fld.name]}
+                  isDisabled={hydrating}
+                  onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })}
+                />
               )}
             </Box>
           ))}
@@ -247,7 +306,14 @@ function EditModal({ isOpen, onClose, segment, meta, item, categories, onSaved }
         </ModalBody>
         <ModalFooter>
           <Button mr={3} onClick={onClose}>Cancel</Button>
-          <Button colorScheme="teal" onClick={save} isLoading={busy}>Save</Button>
+          <Button
+            colorScheme="teal"
+            onClick={save}
+            isLoading={busy}
+            isDisabled={hydrating || !!hydrateError}
+          >
+            Save
+          </Button>
         </ModalFooter>
       </ModalContent>
     </Modal>

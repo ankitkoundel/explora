@@ -13,6 +13,8 @@ import {
   useWindowDimensions,
 } from "react-native";
 import PagerView from "react-native-pager-view";
+import { Linking } from "react-native";
+import ArticleReader from "./ArticleReader";
 import { useAppTheme } from "../theme/ThemeProvider";
 import { isBookmarked, toggleBookmark } from "../utils/bookmarks";
 import { buildSizedUrl } from "../utils/imageUrl";
@@ -81,6 +83,30 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
   }, [segmentKey, id]);
 
   const onBookmark = async () => setBooked(await toggleBookmark(segmentKey, id, item));
+
+  // READ MORE.
+  // hasFullArticle is a flag the list DOES carry (the body itself is
+  // detailOnly, so the feed never ships it). readMoreUrl is a plain field.
+  // In-app body wins; a link-only item opens the browser directly rather than
+  // showing an overlay with nothing in it.
+  const hasBody = !!item?.hasFullArticle;
+  const readMoreUrl = item?.readMoreUrl || "";
+  const canReadMore = hasBody || !!readMoreUrl;
+  const [readerOpen, setReaderOpen] = useState(false);
+
+  const onReadMore = async () => {
+    if (hasBody) {
+      log("ItemCard", "Read More opened", { segmentKey, id });
+      setReaderOpen(true);
+      return;
+    }
+    try {
+      await Linking.openURL(readMoreUrl);
+      log("ItemCard", "Read More external", { segmentKey, id, url: readMoreUrl });
+    } catch (e) {
+      warn("ItemCard", "Could not open Read More link", e?.message);
+    }
+  };
   const onShare = async () => {
     try {
       const title = item?.title || item?.question || item?.fact || "QuickRead";
@@ -317,7 +343,35 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
             {subTxt}
           </Text>
         )}
+
+        {canReadMore && (
+          <Pressable
+            onPress={onReadMore}
+            hitSlop={8}
+            style={styles.readMoreRow}
+            accessibilityRole="button"
+            accessibilityLabel={hasBody ? "Read the full article" : "Open the full story"}
+          >
+            <Text style={[styles.readMoreTxt, { color: colors.primary }]}>
+              {hasBody ? "Read More" : "Open full story"}
+            </Text>
+            <MaterialCommunityIcons
+              name={hasBody ? "chevron-right" : "open-in-new"}
+              size={hasBody ? 18 : 14}
+              color={colors.primary}
+            />
+          </Pressable>
+        )}
       </View>
+
+      {hasBody && (
+        <ArticleReader
+          visible={readerOpen}
+          segmentKey={segmentKey}
+          item={item}
+          onClose={() => setReaderOpen(false)}
+        />
+      )}
     </View>
   );
 }
@@ -410,6 +464,17 @@ const styles = StyleSheet.create({
 
   title: { fontSize: 16, fontWeight: "700", marginTop: 4, marginBottom: 6 },
   subtitle: { fontSize: 14 },
+
+  // Text link rather than a fifth capsule icon: the capsule width is fixed for
+  // four slots, and "Read More" needs to say what it is.
+  readMoreRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginTop: 8,
+    alignSelf: "flex-start",
+  },
+  readMoreTxt: { fontSize: 14, fontWeight: "700" },
 });
 
 export default React.memo(ItemCardImpl, (a, b) => {

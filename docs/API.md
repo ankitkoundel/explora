@@ -1,6 +1,6 @@
 # Explora API
 
-**Status after Stage 2D (2026-08-18):** the `/api/v1` contract below is LIVE and is
+**Status after Read More (2026-08-19):** the `/api/v1` contract below is LIVE and is
 the only content API (RULES R8). All six legacy per-segment content route families
 were deleted in Stage 2D; both clients run entirely on v1. Three legacy admin-only
 route families remain and are documented at the foot of this file. Every endpoint
@@ -26,13 +26,34 @@ Error codes in use: `UNKNOWN_SEGMENT`, `NOT_FOUND`, `BAD_ID`, `BAD_QUERY`,
 (defined in `engine/registry.js` — the single source of truth).
 
 Per-segment content fields:
-- news / movie-minute: `title, summary, image`
-- read-bites: `title, summary, affiliateLink?, image`
-- believe: `title, fact, image`
-- tell-me-why: `question, answer, image`
-- top10: `title, points[10], images[10], category (required)`
+- news / movie-minute: `title, summary, image` + `fullArticle?, readMoreUrl?`
+- read-bites: `title, summary, affiliateLink?, image` + `fullArticle?`
+  (no `readMoreUrl` — `affiliateLink` is this segment's external link)
+- believe: `title, fact, image` + `fullArticle?, readMoreUrl?`
+- tell-me-why: `question, answer, image` + `fullArticle?, readMoreUrl?`
+- top10: `title, points[10], images[10], category (required)` — no Read More
 - ALL segments additionally carry `category` (optional string, "" = uncategorized),
   `createdAt`, `updatedAt`. Items are returned with `id` (string).
+
+## Read More fields (2026-08-19)
+
+`fullArticle` (max 50,000 chars) is **detailOnly**: it is NOT returned by any list
+endpoint. A 20-item feed page carrying 20 article bodies would be ~300 KB instead of
+~10 KB. It is returned only by the two single-item endpoints below.
+
+Because the body is invisible to lists, every segment that has one also returns
+`hasFullArticle` (boolean) in LIST responses. The controller maintains it on every
+write; a feed card uses it to decide whether to show a Read More action. Never set it
+directly — it is derived from `fullArticle`.
+
+`readMoreUrl` (max 1,000 chars) is a plain field and IS returned by lists. Clients
+prefer the in-app body when both exist.
+
+`fullArticle` is deliberately NOT searchable: regex-matching 50k bodies would slow
+`?q=` noticeably.
+
+Optional fields can now be CLEARED: an optional field submitted explicitly empty on
+update is written as empty rather than skipped. Required fields still reject blanks.
 
 ## Public endpoints (no auth — the mobile app's surface)
 
@@ -50,7 +71,9 @@ GET /api/v1/content/:segment
   segment's searchable fields (works for top10 too — legacy A11 bug absent here).
 
 GET /api/v1/content/:segment/:id
-  -> data: item
+  -> data: item  (INCLUDES detailOnly fields, i.e. fullArticle)
+  This is how Read More works: the body is fetched when a reader opens an
+  article, never shipped with the feed.
 
 GET /health   -> { ok, db }   (outside /api/v1; unchanged)
 ```
@@ -66,6 +89,14 @@ not a code change.
 GET    /api/v1/admin/content/:segment
          ?page&limit(<=100)&q&category&sort(createdAt|updatedAt|title)&order
          -> data: { items }, meta: { page, limit, total, totalPages }
+         PROJECTED since 2026-08-19 — no detailOnly fields. 100 rows x 50k
+         chars was a multi-megabyte response for a table showing a title and
+         a snippet.
+GET    /api/v1/admin/content/:segment/:id
+         -> data: item (everything, detailOnly included)
+         The edit modal MUST call this before editing: the list above omits
+         fullArticle, so a form built from a list row cannot show or preserve
+         an existing body.
 POST   /api/v1/admin/content/:segment            multipart: fields + image file
 PUT    /api/v1/admin/content/:segment/:id        multipart: partial fields, optional new image
 DELETE /api/v1/admin/content/:segment/:id        (deletes S3 images too, batched)

@@ -1,5 +1,103 @@
 # CHANGELOG
 
+## 2026-08-19 — Read More restored (backend + admin + mobile)
+
+**Context:** the first of the five half-built features found during the Stage 2D audit,
+and the one the owner flagged as a major lost capability. It had never worked end to
+end: `NewsUploadForm.jsx` carried a "Read More URL" input whose handler only called
+`console.log`, and `FullArticle.jsx` read `fullArticle` and `source` — fields no schema
+ever had — from `GET /api/news/:id`, an endpoint that was never written. Two halves and
+no middle, which is why it vanished without a visible break.
+
+**Shape decided with the owner:** both an in-app body and an external link. Cards prefer
+the body; an item with only a link opens the browser directly rather than showing an
+empty overlay.
+
+**Segment coverage:**
+| Segment | fullArticle | readMoreUrl |
+|---|---|---|
+| news, movie-minute, believe, tell-me-why | yes | yes |
+| read-bites | yes | no — `affiliateLink` already serves that role |
+| top10 | no | no — ten points with ten images is already the long form |
+
+Giving read-bites a second link field would have left one card with two external links and
+no rule about which wins.
+
+**Backend (`engine/`):**
+- `registry.js` — `fullArticle` (50k chars, not searchable) and `readMoreUrl` (1k) added
+  as shared constants spread per segment. Three new mechanisms introduced, all general
+  rather than special-cased for this feature:
+  - `detailOnly` — excluded from list responses. Without it, a 20-item feed page would
+    carry 20 article bodies: ~300 KB instead of ~10 KB, on the app whose whole identity
+    is speed. `publicProjection` skips these; the new `detailProjection` includes them.
+  - `flag` / `derivedFlags` — a boolean the controller maintains on write
+    (`hasFullArticle`), returned by lists. Necessary because a detailOnly body is
+    invisible to the feed, so a card could not otherwise tell whether a Read More exists.
+    One byte instead of fifty thousand.
+  - `readerShowsSummary` — per-segment, false everywhere. See "Editorial rule" below.
+- `modelFactory.js` — builds derived flag fields as `Boolean` with `default: false`, so
+  every existing document reads correctly with NO migration.
+- `controller.js` — public `getOne` uses `detailProjection`; `applyFlags` keeps flags in
+  step on every create/update, touching a flag only when its source field is part of that
+  write; new `adminGetOne`.
+- `routes.js` — `GET /api/v1/admin/content/:segment/:id`.
+
+**Two problems found by reading the code rather than assuming:**
+1. The admin list had NO projection — it returned complete documents. Harmless when the
+   largest field was a 4k summary; with a 50k body, a 100-row page becomes multi-megabyte
+   for a table that displays a title and a snippet. Now projected, which makes Content
+   Manager faster than it was before this feature existed.
+2. `pickBody` skipped every empty value, so an optional field could never be CLEARED once
+   set — only replaced. Optional fields submitted explicitly empty during an update are
+   now written as empty. Required fields still reject blanks.
+
+   Correction to an earlier claim in this session: because of that same skip, a blank
+   `fullArticle` would NOT have wiped stored content. The admin hydration below is still
+   required — without it the editor cannot see or edit an existing body — but the
+   "silent data loss" reasoning given at the time was wrong.
+
+**Admin:**
+- `packages/shared` — the two fields mirrored for the forms, plus `hasReadMore()` and
+  `detailOnlyFields()`. Header now documents the known duplication: field definitions
+  live BOTH here and in `engine/registry.js`, and both must be edited to add a field.
+- `ContentManager.jsx` — the edit modal now fetches the full document via `adminGetOne`
+  before allowing edits, because the list it was handed no longer contains the body.
+  Inputs disabled and Save blocked while hydrating, and on fetch failure Save stays
+  disabled with an explanatory panel — refusing to save beats saving something wrong.
+
+**Mobile:**
+- `api/v1.js` — `getContentItem(segmentKey, id)`.
+- `components/ArticleReader.js` (NEW) — full-screen Modal overlay. Self-contained by
+  design: it renders above the pager without `TabPager` knowing it exists, fetches its own
+  content so no props thread through `SegmentPager`, and closes on Android back via
+  `onRequestClose`, so it needs no rung in the back ladder. Body set at 17px/28px for
+  long-form reading.
+- `components/ItemCard.js` — a text link under the summary, not a fifth capsule icon: the
+  capsule width is fixed for four slots, and an icon alone cannot say what it does. Label
+  matches behaviour — "Read More ›" opens the overlay, "Open full story ↗" opens the
+  browser. Cards with neither field are visually unchanged.
+
+**Editorial rule (owner decision).** The reader does NOT repeat the card's summary. It was
+doing so at first, and the owner correctly identified the cost: the reader either re-reads
+the same words or has to hunt for where they left off. So a full article ALWAYS opens from
+the beginning — the summary is a teaser, never paragraph one. The registry keeps a
+per-segment `readerShowsSummary` switch (false everywhere) and `ArticleReader` has the
+standfirst styling ready — muted italic above a divider, deliberately unlike body text —
+so turning it on for one segment later is a one-word change rather than a component edit.
+The mobile side currently mirrors the flag as a local constant; when a segment first needs
+`true`, the value should come from `/api/v1/segments`.
+
+**Verified end to end:** field renders in upload and edit forms; body saves, reloads, and
+can now be cleared; editing a title leaves the body untouched; Top 10 edit opens with no
+hydration fetch; card shows the correct label per item; overlay opens, scrolls, closes on
+back with the pager intact; link-only items open the browser; items with neither are
+unchanged.
+
+**Still open:** the admin-controlled version of `readerShowsSummary` (owner wants a
+Segment Manager toggle eventually — needs the field on `SegmentControl`, in
+`/api/v1/segments`, and a segment-settings cache on mobile, since `ArticleReader` sits
+three layers below where segments are fetched).
+
 ## 2026-08-19 — Navigation audit (mobile)
 
 **Context:** owner-requested session, deferred from Stage 2D. Three reported symptoms —

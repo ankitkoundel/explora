@@ -37,3 +37,13 @@ export async function listContent(segmentKey, { limit = 20, cursor, q, category 
     hasMore: !!meta?.hasMore,
   };
 }
+
+/**
+ * One item, WITH detailOnly fields (fullArticle). Lists omit those to stay
+ * light, so this is what the Read More screen calls when a reader opens an
+ * article — the body is fetched on demand, never shipped with the feed.
+ */
+export async function getContentItem(segmentKey, id) {
+  const { data } = unwrap(await client.get(`/api/v1/content/${segmentKey}/${id}`));
+  return data; // full item
+}

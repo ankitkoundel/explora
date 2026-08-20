@@ -5,10 +5,58 @@
 // Field shapes mirror the real MongoDB data (verified against legacy models
 // and bulkUploadRoutes SEGMENT_CONFIG on 2026-08-13). Model names/collections
 // are UNCHANGED — no data migration.
+//
+// FIELD FLAGS
+//   required    — mongoose validation
+//   maxLength   — mongoose maxlength (defaults to 5000 in modelFactory)
+//   searchable  — included in ?q= search
+//   detailOnly  — EXCLUDED from list responses, returned only by
+//                 GET /api/v1/content/:segment/:id. Use for long bodies: a
+//                 20-item feed page carrying full article text would be
+//                 hundreds of KB instead of ~10 KB, which is exactly the
+//                 weight this app exists to avoid.
+//   derivedFlag — a boolean the controller maintains on every write, named in
+//                 the source field's `flag` property. It IS returned by lists,
+//                 so a feed card can tell whether a detailOnly body exists
+//                 without shipping the body itself.
+//
+// SEGMENT-LEVEL OPTIONS
+//   readerShowsSummary — whether the Read More screen repeats the card's
+//                 summary above the body. Default false everywhere: the card
+//                 already showed it, so repeating it makes a reader either
+//                 re-read the same words or hunt for where they left off.
+//                 The editorial rule that follows is that a full article
+//                 ALWAYS opens from the beginning — the summary is a teaser,
+//                 never paragraph one.
+//                 Set true per segment where restating the question or fact
+//                 genuinely helps; it then renders as a standfirst (muted
+//                 italic above a divider), not as body text.
 // ============================================================================
 
 const IMG_LANDSCAPE = { width: 480, height: 270 };
 const IMG_PORTRAIT = { width: 720, height: 1080 };
+
+// Read More (restored 2026-08-19). The feature previously existed as two
+// disconnected halves — an admin input that only logged to console, and a
+// display page reading fields no schema ever had. These are the fields that
+// join them. Both are optional: a card shows a Read More action if either is
+// present, preferring the in-app body over the external link.
+const FULL_ARTICLE = {
+  type: "string",
+  required: false,
+  maxLength: 50000,
+  searchable: false, // long bodies would dominate/slow regex search
+  detailOnly: true,
+  // Because the body is detailOnly, a feed card cannot see whether one exists.
+  // The controller keeps this boolean in step on every create/update, and it
+  // rides along in list responses — one byte instead of 50,000.
+  flag: "hasFullArticle",
+};
+const READ_MORE_URL = {
+  type: "string",
+  required: false,
+  maxLength: 1000,
+};
 
 const REGISTRY = {
   news: {
@@ -18,7 +66,10 @@ const REGISTRY = {
     fields: {
       title: { type: "string", required: true, maxLength: 300, searchable: true },
       summary: { type: "string", required: true, maxLength: 2000, searchable: true },
+      fullArticle: { ...FULL_ARTICLE },
+      readMoreUrl: { ...READ_MORE_URL },
     },
+    readerShowsSummary: false,
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -29,7 +80,10 @@ const REGISTRY = {
     fields: {
       title: { type: "string", required: true, maxLength: 300, searchable: true },
       summary: { type: "string", required: true, maxLength: 4000, searchable: true },
+      fullArticle: { ...FULL_ARTICLE },
+      readMoreUrl: { ...READ_MORE_URL },
     },
+    readerShowsSummary: false,
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -42,8 +96,14 @@ const REGISTRY = {
       summary: { type: "string", required: true, maxLength: 4000, searchable: true },
       // Legacy schema marked this required; real rows exist with "" — engine
       // treats it as optional (more permissive superset; noted in CHANGELOG).
+      // NOTE: affiliateLink IS this segment's external link, so read-bites
+      // deliberately has no readMoreUrl — two link fields on one card would be
+      // ambiguous for both the admin filling the form and the card deciding
+      // which to open.
       affiliateLink: { type: "string", required: false, maxLength: 1000 },
+      fullArticle: { ...FULL_ARTICLE },
     },
+    readerShowsSummary: false,
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -54,7 +114,10 @@ const REGISTRY = {
     fields: {
       title: { type: "string", required: true, maxLength: 300, searchable: true },
       fact: { type: "string", required: true, maxLength: 4000, searchable: true },
+      fullArticle: { ...FULL_ARTICLE },
+      readMoreUrl: { ...READ_MORE_URL },
     },
+    readerShowsSummary: false,
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -65,7 +128,10 @@ const REGISTRY = {
     fields: {
       question: { type: "string", required: true, maxLength: 500, searchable: true },
       answer: { type: "string", required: true, maxLength: 4000, searchable: true },
+      fullArticle: { ...FULL_ARTICLE },
+      readMoreUrl: { ...READ_MORE_URL },
     },
+    readerShowsSummary: false,
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -77,6 +143,8 @@ const REGISTRY = {
       title: { type: "string", required: true, maxLength: 300, searchable: true },
       points: { type: "stringArray", length: 10 },
     },
+    // No Read More: ten points with ten images IS the long form. A reader
+    // scrolls it in place rather than leaving for a longer version.
     // Array of 10 portrait images stored in `images`
     imageArray: { field: "images", count: 10, ...IMG_PORTRAIT },
     categoryRequired: true, // legacy behavior: top10 always has a category
@@ -100,13 +168,69 @@ function searchableFields(cfg) {
     .map(([name]) => name);
 }
 
-/** Field names the public API returns (everything defined + image(s) + category + timestamps). */
+/**
+ * Field names the public LIST endpoints return. Excludes detailOnly fields so
+ * a 20-item page stays small — see the FIELD FLAGS note at the top.
+ */
 function publicProjection(cfg) {
-  const names = Object.keys(cfg.fields);
+  const names = Object.entries(cfg.fields)
+    .filter(([, def]) => !def.detailOnly)
+    .map(([name]) => name);
+  names.push(...Object.keys(derivedFlags(cfg)));
   if (cfg.image) names.push(cfg.image.field);
   if (cfg.imageArray) names.push(cfg.imageArray.field);
   names.push("category", "createdAt", "updatedAt");
   return names.join(" ");
 }
 
-module.exports = { REGISTRY, SEGMENT_KEYS, getSegment, searchableFields, publicProjection };
+/**
+ * Field names a single-item endpoint returns — everything, detailOnly included.
+ * This is what makes Read More work: the body is fetched only when a reader
+ * actually opens an article.
+ */
+function detailProjection(cfg) {
+  const names = Object.keys(cfg.fields);
+  names.push(...Object.keys(derivedFlags(cfg)));
+  if (cfg.image) names.push(cfg.image.field);
+  if (cfg.imageArray) names.push(cfg.imageArray.field);
+  names.push("category", "createdAt", "updatedAt");
+  return names.join(" ");
+}
+
+/**
+ * Boolean flag fields a segment carries, as { flagName: sourceFieldName }.
+ * modelFactory adds them to the schema; the controller sets them on write;
+ * publicProjection includes them.
+ */
+function derivedFlags(cfg) {
+  const out = {};
+  for (const [name, def] of Object.entries(cfg.fields || {})) {
+    if (def.flag) out[def.flag] = name;
+  }
+  return out;
+}
+
+/**
+ * Whether the Read More screen repeats the card summary. Defaults to false for
+ * any segment that does not say otherwise, including future ones.
+ */
+function readerShowsSummary(cfg) {
+  return cfg?.readerShowsSummary === true;
+}
+
+/** True when a segment has any Read More capability (used by clients/admin). */
+function hasReadMore(cfg) {
+  return Boolean(cfg?.fields?.fullArticle || cfg?.fields?.readMoreUrl);
+}
+
+module.exports = {
+  REGISTRY,
+  SEGMENT_KEYS,
+  getSegment,
+  searchableFields,
+  publicProjection,
+  detailProjection,
+  derivedFlags,
+  hasReadMore,
+  readerShowsSummary,
+};

@@ -5,7 +5,13 @@
 // top10, whose legacy search crashed (A11: root cause was searching a field
 // that didn't exist on its schema; the registry makes that impossible).
 const { z } = require("zod");
-const { getSegment, searchableFields, publicProjection } = require("./registry");
+const {
+  getSegment,
+  searchableFields,
+  publicProjection,
+  detailProjection,
+  derivedFlags,
+} = require("./registry");
 const { getModel } = require("./modelFactory");
 const { processAndUpload, deleteByUrls } = require("./imageService");
 
@@ -94,9 +100,12 @@ async function getOne(req, res) {
   if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
   if (!/^[0-9a-f]{24}$/.test(req.params.id))
     return fail(res, 400, "BAD_ID", "Invalid id");
+  // detailProjection, not publicProjection: this is the ONLY endpoint that
+  // returns detailOnly fields (e.g. fullArticle). Read More works by fetching
+  // one item on demand rather than shipping every body in the feed.
   const doc = await getModel(req.params.segment)
     .findById(req.params.id)
-    .select(publicProjection(cfg))
+    .select(detailProjection(cfg))
     .lean();
   if (!doc) return fail(res, 404, "NOT_FOUND", "Item not found");
   return ok(res, serialize(doc));
@@ -128,6 +137,10 @@ async function listAdmin(req, res) {
       .sort({ [sortField]: order === "asc" ? 1 : -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
+      // Was unprojected. With fullArticle in play, 100 rows x 50k chars is a
+      // multi-megabyte response for a table that shows a title and a snippet.
+      // The edit modal fetches the full document via adminGetOne instead.
+      .select(publicProjection(cfg))
       .lean(),
   ]);
   return ok(
@@ -135,6 +148,21 @@ async function listAdmin(req, res) {
     { items: rows.map(serialize) },
     { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
   );
+}
+
+/**
+ * Keep derived boolean flags in step with their source fields. Called on every
+ * write. A flag is only touched when its source field is part of this write, so
+ * a partial update that never mentions fullArticle leaves hasFullArticle alone.
+ * This is what lets a feed card know a body exists without carrying it.
+ */
+function applyFlags(cfg, out) {
+  for (const [flagName, sourceField] of Object.entries(derivedFlags(cfg))) {
+    if (Object.prototype.hasOwnProperty.call(out, sourceField)) {
+      out[flagName] = String(out[sourceField] || "").trim().length > 0;
+    }
+  }
+  return out;
 }
 
 /** Build+validate a document body from registry config (create or update). */
@@ -155,6 +183,10 @@ function pickBody(cfg, body, { partial = false } = {}) {
     }
     if (v === undefined || v === null || String(v).trim() === "") {
       if (def.required && !partial) errors.push(`${name} is required`);
+      // An OPTIONAL field submitted explicitly as empty is a deliberate clear.
+      // Without this, blanks were always skipped, so a saved fullArticle or
+      // readMoreUrl could never be removed once set — only replaced.
+      if (partial && !def.required && v !== undefined && v !== null) out[name] = "";
       continue;
     }
     out[name] = String(v).trim().slice(0, def.maxLength || 5000);
@@ -178,6 +210,7 @@ async function createItem(req, res) {
   if (req.file) {
     out[cfg.image.field] = await processAndUpload(req.file.buffer, cfg.keyPrefix, cfg.image);
   }
+  applyFlags(cfg, out);
   const doc = await getModel(segment).create(out);
   return ok(res, serialize(doc.toObject()));
 }
@@ -195,6 +228,7 @@ async function updateItem(req, res) {
 
   const { out, errors } = pickBody(cfg, req.body, { partial: true });
   if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
+  applyFlags(cfg, out);
 
   let oldImage = null;
   if (req.file) {
@@ -306,6 +340,24 @@ async function updateArrayItem(req, res, cfg) {
 
 /* ------------------------------ admin stats ------------------------------ */
 // Real dashboard numbers (audit A9: the old dashboard showed fabricated ones).
+/**
+ * Single item for the admin edit modal — everything, detailOnly included.
+ * Needed because the admin list is now projected: without this the edit form
+ * would silently blank fullArticle on save.
+ */
+async function adminGetOne(req, res) {
+  const cfg = getSegment(req.params.segment);
+  if (!cfg) return fail(res, 404, "UNKNOWN_SEGMENT", "No such segment");
+  if (!/^[0-9a-f]{24}$/.test(req.params.id))
+    return fail(res, 400, "BAD_ID", "Invalid id");
+  const doc = await getModel(req.params.segment)
+    .findById(req.params.id)
+    .select(detailProjection(cfg))
+    .lean();
+  if (!doc) return fail(res, 404, "NOT_FOUND", "Item not found");
+  return ok(res, serialize(doc));
+}
+
 async function adminStats(_req, res) {
   const mongoose = require("mongoose");
   const { REGISTRY } = require("./registry");
@@ -329,5 +381,5 @@ async function adminStats(_req, res) {
 module.exports = {
   ok, fail,
   listPublic, getOne,
-  listAdmin, createItem, updateItem, deleteItem, bulkDelete, adminStats,
+  listAdmin, adminGetOne, createItem, updateItem, deleteItem, bulkDelete, adminStats,
 };

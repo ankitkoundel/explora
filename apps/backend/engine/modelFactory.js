@@ -8,8 +8,10 @@
 //  - `category` (optional string; required for top10) — owner decision 2026-08-13
 //  - indexes: { createdAt:-1, _id:-1 } (cursor pagination) and
 //             { category:1, createdAt:-1 } (category filtering)
+//  - derived boolean flags (e.g. hasFullArticle) for detailOnly fields, so a
+//    feed list can report that a long body exists without carrying it
 const mongoose = require("mongoose");
-const { REGISTRY } = require("./registry");
+const { REGISTRY, derivedFlags } = require("./registry");
 
 function buildSchema(cfg) {
   const shape = {};
@@ -32,6 +34,13 @@ function buildSchema(cfg) {
   }
   if (cfg.imageArray) {
     shape[cfg.imageArray.field] = { type: [String], default: [] };
+  }
+
+  // Derived flags for detailOnly fields (registry `flag`). Default false so
+  // every existing document reads correctly without a migration: no stored
+  // fullArticle means no Read More, which is exactly right.
+  for (const flagName of Object.keys(derivedFlags(cfg))) {
+    shape[flagName] = { type: Boolean, default: false };
   }
 
   shape.category = {

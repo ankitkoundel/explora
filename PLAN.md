@@ -1,6 +1,6 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-19):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Navigation audit ✅ · Phase 3 next.
+> **STATUS (2026-08-19):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Navigation audit ✅ · Read More ✅ · Phase 3 in progress.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
@@ -335,13 +335,31 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
 - Measure and record in CHANGELOG: cold start, first-feed-paint, search latency.
 - Move bulk upload onto the engine registry, then delete the six `models/` wrappers and
   the `/api/bulk-upload` legacy family. This is the last structural duplication left.
+  NOTE (2026-08-19): bulk upload does not know about `fullArticle` or `readMoreUrl`. A
+  CSV import leaves them empty and `hasFullArticle` false, which is correct — but it
+  means long-form content cannot be bulk imported. Worth adding when bulk upload moves
+  to the registry rather than patching the legacy route.
+- **Collapse the field-definition duplication.** Field shapes now live in BOTH
+  `engine/registry.js` and `packages/shared`, and adding a field means editing both —
+  this bit during Read More. Options: serve the registry from an endpoint the admin
+  reads at boot, or generate the shared file from the registry at build time.
 - **Half-built features found during the 2D audit** (full detail in `docs/REGRESSION.md`
   "Known gaps" — each has one working half and one missing half, none caused by 2D):
-  - **Read More / full article** — owner-flagged as important. `FullArticle.jsx` reads
-    `fullArticle` and `source` from `GET /api/news/:id`; neither the fields nor the
-    endpoint ever existed. Restore by adding `fullArticle` and `readMoreUrl` to the news
-    entry in `engine/registry.js` — the generic admin form then renders the inputs and
-    the v1 detail endpoint already serves single items.
+  - ~~**Read More / full article**~~ ✅ **DONE 2026-08-19** (see CHANGELOG). Both an
+    in-app body and an external link, on all segments except top10. Introduced three
+    general mechanisms in the registry — `detailOnly` (keeps long bodies out of feed
+    lists), derived boolean `flag`s (lets a list report that a body exists without
+    carrying it), and per-segment `readerShowsSummary`. New `ArticleReader` overlay on
+    mobile; admin edit modal hydrates via a new `adminGetOne` endpoint.
+    Leftover: `readerShowsSummary` is registry-only. The owner wants it controllable
+    from Segment Manager — that needs the field on `SegmentControl`, exposure in
+    `/api/v1/segments`, and a segment-settings cache on mobile, since `ArticleReader`
+    sits three layers below where segments are fetched. Same plumbing would serve any
+    future per-segment reader setting.
+  - **`FullArticle.jsx` / `NewsUploadForm.jsx` are now dead** — the two disconnected
+    halves of the old attempt. Read More no longer uses either. Safe to delete along
+    with the `/article/:id` route in `App.jsx`; kept for one release in case anything
+    is referenced from them.
   - **Bookmarks don't display** — `utils/bookmarks.js` saves correctly; the "Saved" panel
     in `TabPager.js` is hardcoded empty and never calls `getBookmarks()`.
   - **Reorder Content is a mock** — hardcoded headlines, success toast, no API call.
