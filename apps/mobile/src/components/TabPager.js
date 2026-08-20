@@ -396,15 +396,25 @@ function TabPagerImpl() {
     prev && preloadSegment(prev);
   }, [index, segsVisible]);
 
+  // onPageScroll fires EVERY ANIMATION FRAME of a swipe — ~60x/second. Calling
+  // preloadSegment on each one meant hundreds of normalize+hash+Map+log cycles
+  // per gesture. The dedupe cache swallowed the network calls, so this cost
+  // nothing in the API logs and everything in battery and frame time.
+  // This ref makes it fire once per neighbour per gesture instead.
+  const lastPreloaded = useRef(null);
   const handlePageScroll = useCallback(
     (e) => {
       const { position, offset } = e.nativeEvent || {};
       if (typeof position !== "number" || typeof offset !== "number") return;
-      if (offset > 0.05) {
-        const neighborPage = position + 1;
-        const segKey = segsVisible[neighborPage - 1]?.key;
-        if (segKey) preloadSegment(segKey);
+      if (offset <= 0.05) {
+        // Settled on a page: clear the guard so the next swipe can preload.
+        if (lastPreloaded.current !== null) lastPreloaded.current = null;
+        return;
       }
+      const segKey = segsVisible[position]?.key; // neighbour = position + 1 page
+      if (!segKey || lastPreloaded.current === segKey) return;
+      lastPreloaded.current = segKey;
+      preloadSegment(segKey);
     },
     [segsVisible]
   );

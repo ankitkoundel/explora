@@ -1,5 +1,65 @@
 # CHANGELOG
 
+## 2026-08-20 — Preload render loop fixed, plus a boot race it exposed
+
+**Context:** flagged during the navigation audit. `Preload skipped (cached)` was firing
+hundreds of times per second — sometimes 8 times in 10 ms for one segment. The dedupe
+cache absorbed every one of them, so nothing appeared in the API logs and no request was
+wasted; the entire cost was battery and frame time, invisible to any network-level check.
+
+**Cause:** `handlePageScroll` in `TabPager.js` is bound to PagerView's `onPageScroll`,
+which fires on EVERY ANIMATION FRAME of a swipe (~60/s). Each frame past the 0.05 offset
+threshold called `preloadSegment`, which normalizes params, builds a cache key, does a Map
+lookup and writes a log line. One gesture meant hundreds of those cycles.
+
+**Fix:** a `lastPreloaded` ref so the call fires once per neighbour per gesture, cleared
+when the swipe settles. Also simplified an indexing quirk that computed `position + 1` and
+then immediately subtracted 1 to index `segsVisible` — same result, but it read as though
+an offset mattered when none did.
+
+**Result:** hundreds of calls per second down to roughly one per navigation. Feed
+behaviour, prefetching and perceived speed unchanged.
+
+---
+
+**The bug this exposed.** With the noise gone, a warning was visible at cold start:
+
+```
+Preloaded(v1) -> tell-me-why (20) in 156ms
+WARN Load failed Cannot read property 'items' of undefined
+```
+
+`preloadSegment` and `useSegments.fetchFirstPage` share the dedupe key
+`preload|<cacheKey>`, but their factory functions returned DIFFERENT SHAPES — preload
+stored into the cache and returned `undefined`, while fetchFirstPage returned
+`{ items, nextCursor, hasMore }`. Whichever called first installed the promise and the
+other received its value. When a preload won the race at boot, the screen got `undefined`
+and threw.
+
+Intermittent, cold-start only, and masked whenever the cache happened to be warm — on a
+slow connection it would have surfaced as an empty segment with an error. It had been
+present since 2B and was never noticed because the log it appeared in was unreadable.
+
+**Fix:** `preloadSegment` now resolves to the same shape as `fetchFirstPage` (or `null` on
+failure), including on the cached-hit path. `fetchFirstPage` additionally guards: if the
+deduped result has no items array it logs and refetches for itself rather than throwing,
+so a future breach of that contract degrades to a redundant request instead of an error.
+The contract — that both sides share a dedupe key and must return the same shape — is now
+written above `preloadSegment`, since it is invisible when reading either function alone.
+
+**Verified:** repeated cold starts with no `Load failed`; four content fetches at boot
+(landing segment plus neighbours, ~150 ms each) then cache hits; one preload log per
+navigation instead of a wall.
+
+**Noted, not fixed:** `Image chosen` still prints for all cards TWICE per segment mount,
+about 100 ms apart. Harmless in practice — the second pass is near-instant since images
+are cached — but it means something upstream changes identity right after mount, causing
+the card list to render twice. Same family as this bug. Recorded in PLAN.md Phase 3.
+
+**Worth carrying forward:** both bugs in this entry were invisible at the network layer and
+only became findable once the log was readable. Log noise is not cosmetic — it hides
+defects.
+
 ## 2026-08-19 — Read More restored (backend + admin + mobile)
 
 **Context:** the first of the five half-built features found during the Stage 2D audit,

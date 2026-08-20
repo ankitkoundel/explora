@@ -87,22 +87,43 @@ export async function fetchCategories() {
 const memoryCache = new Map();
 const isFresh = (entry, ttl = FRESH_MS) => !!(entry && entry.ts && Date.now() - entry.ts < ttl);
 
+/**
+ * CONTRACT: this resolves to { items, nextCursor, hasMore } — the SAME shape
+ * fetchFirstPage expects — or null if the fetch failed.
+ *
+ * That matters because both share the dedupe key `preload|<cacheKey>`. Whoever
+ * calls first installs the promise and the other receives its value. This used
+ * to return undefined, so when a preload won the race at boot the screen got
+ * undefined and threw "Cannot read property 'items' of undefined" — intermittent,
+ * cold-start only, and invisible whenever the cache happened to be warm.
+ * Both sides must keep returning the same shape.
+ */
 export async function preloadSegment(segmentKey, rawParams = {}) {
   const params = normalizeParams(rawParams);
   const cacheKey = cacheKeyFor(segmentKey, params);
-  if (isFresh(memoryCache.get(cacheKey))) {
+  const cached = memoryCache.get(cacheKey);
+  if (isFresh(cached)) {
     log("useSegments", `Preload skipped (cached) -> ${segmentKey}`);
-    return;
+    return cached;
   }
   return dedupe(`preload|${cacheKey}`, async () => {
-    if (isFresh(memoryCache.get(cacheKey))) return;
+    const again = memoryCache.get(cacheKey);
+    if (isFresh(again)) return again;
     try {
       const t0 = Date.now();
-      const { items, nextCursor, hasMore } = await listContent(segmentKey, params);
-      memoryCache.set(cacheKey, { items, nextCursor, hasMore, ts: Date.now() });
-      log("useSegments", `Preloaded(v1) -> ${segmentKey} (${items.length}) in ${Date.now() - t0}ms`);
+      const res = await listContent(segmentKey, params);
+      const entry = {
+        items: res.items,
+        nextCursor: res.nextCursor,
+        hasMore: res.hasMore,
+        ts: Date.now(),
+      };
+      memoryCache.set(cacheKey, entry);
+      log("useSegments", `Preloaded(v1) -> ${segmentKey} (${res.items.length}) in ${Date.now() - t0}ms`);
+      return entry;
     } catch (e) {
       warn("useSegments", `Preload failed -> ${segmentKey}`, e?.message);
+      return null;
     }
   });
 }
@@ -126,7 +147,14 @@ export function useSegments(segmentKey, rawParams = {}) {
     setLoading(true);
     setError(null);
     try {
-      const res = await dedupe(`preload|${cacheKey}`, () => listContent(segmentKey, params));
+      // Shares the dedupe key with preloadSegment — see the contract note there.
+      // The null check is a belt-and-braces guard: if a future edit breaks that
+      // contract again, this fetches for itself instead of throwing.
+      let res = await dedupe(`preload|${cacheKey}`, () => listContent(segmentKey, params));
+      if (!res || !Array.isArray(res.items)) {
+        warn("useSegments", "Deduped result had no items — refetching", segmentKey);
+        res = await listContent(segmentKey, params);
+      }
       setItems(res.items);
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;

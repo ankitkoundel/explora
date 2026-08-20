@@ -1,6 +1,6 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-19):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Navigation audit ✅ · Read More ✅ · Phase 3 in progress.
+> **STATUS (2026-08-20):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Phase 3 in progress.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
@@ -377,12 +377,17 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
   page (blue outline). A chip in the segment top stripe is the remaining piece; the owner
   chose the home button as the primary clear action, so the chip is an indicator, not a
   control. Back also clears the filter as a shortcut.
-- **Preload render loop** — `Preload skipped (cached)` fires hundreds of times per second,
-  sometimes 8 times in 10 ms for one segment. The dedupe cache prevents wasted network
-  calls, so this is invisible in the API logs, but something re-renders in a tight loop to
-  ask that often. Real battery and jank cost on mid-range Android, and it cuts against the
-  speed/lightness identity. Start at `useSegments` callers and `SegmentPager`'s preload
-  effect dependencies.
+- ~~**Preload render loop**~~ ✅ **DONE 2026-08-20** (see CHANGELOG). Cause was
+  `onPageScroll` firing `preloadSegment` on every animation frame of a swipe; now guarded
+  by a ref to once per neighbour per gesture. Fixing it exposed a cold-start race that had
+  been present since 2B: `preloadSegment` and `fetchFirstPage` share a dedupe key but
+  returned different shapes, so whichever lost the race got `undefined`. Both now return
+  the same shape, with a guard and a written contract.
+- **Card list renders twice per segment mount** — `Image chosen` prints for every card
+  twice, ~100 ms apart. Harmless today (images are cached, so the second pass is
+  near-instant) but it means something upstream changes identity right after mount. Same
+  family as the preload loop; likely an unstable prop or dependency in `SegmentPager` →
+  screen → `ItemCard`. Worth a look while the logs are still readable.
 - **Accept when:** search uses an index (verified with `.explain()`), feed p95 < 150 ms at
   10k docs/segment (local benchmark), no client-visible regressions.
 
