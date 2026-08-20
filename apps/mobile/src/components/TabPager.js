@@ -38,6 +38,57 @@ const SCREENS = {
   news: NewsScreen,
 };
 
+// The pill HUGS its text: height is lineHeight + 4 (2px of shell above and
+// below). Keep that relationship if you change the font — the shell thickness
+// is FILTER_PILL_H minus lineHeight, nothing else.
+const FILTER_TXT_SIZE = 13;
+const FILTER_TXT_LINE = 15;
+const FILTER_PILL_H = FILTER_TXT_LINE + 4; // 19
+
+// Bright, playful palette for the active-filter pill. Every colour here is
+// dark enough for white text — check contrast before adding more.
+const FILTER_COLORS = [
+  "#E4572E", // vermilion
+  "#17BEBB", // teal
+  "#7B2CBF", // violet
+  "#2D82B7", // azure
+  "#06A77D", // emerald
+  "#D62246", // crimson
+  "#D97706", // amber
+  "#5B5F97", // indigo
+];
+
+/**
+ * Colour for a category, by its POSITION in the admin-ordered category list.
+ * Position beats hashing here: hashing names into 8 buckets collided badly in
+ * practice (Science, Technology and History all landed on one colour), whereas
+ * position guarantees distinct colours while there are 8 or fewer categories
+ * and degrades gracefully by wrapping after that.
+ * Falls back to a name hash if the list has not loaded yet, so the pill is
+ * never colourless. Derived, never stored — nothing to migrate, and a category
+ * added in the admin picks up a colour with no code change.
+ */
+function colorForCategory(name, categories) {
+  const key = String(name || "");
+  const list = (categories || []).filter((c) => !c.isAll);
+  const idx = list.findIndex((c) => (c.key ?? c.id) === key);
+  if (idx >= 0) return FILTER_COLORS[idx % FILTER_COLORS.length];
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return FILTER_COLORS[h % FILTER_COLORS.length];
+}
+
+/** Same hue, darker — pairs the × with its label without a second colour. */
+function darken(hex, amount = 0.22) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * (1 - amount));
+  const g = Math.round(((n >> 8) & 255) * (1 - amount));
+  const b = Math.round((n & 255) * (1 - amount));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
+}
 const LAST_SEGMENT = "last:segment";   // segment KEY, not a page number
 const LAST_CATEGORY = "last:category"; // active filter, restored on relaunch
 const SEG_VIS = (k) => `seg:visible:${k}`;
@@ -419,6 +470,18 @@ function TabPagerImpl() {
     [segsVisible]
   );
 
+  // HOME = first segment AND no filter. Home means "everything", so landing on
+  // the first segment while still filtered would leave the reader in a narrowed
+  // feed with no obvious way out — the exact trap this button exists to escape.
+  // Back clears the filter too (rung 4 of the ladder); both routes agree.
+  const goHome = useCallback(() => {
+    if (category) {
+      log("NAV", "home → clearing category filter", { category });
+      setCategory(null);
+    }
+    go(1);
+  }, [category, go]);
+
   // Back handling (search & resume)
   const isCategories = index === 0;
   const isHomeActive = index >= 1;
@@ -594,13 +657,49 @@ function TabPagerImpl() {
         </View>
       )}
 
+      {/* ---- Active filter pill (feed pages only, and only while filtering) ----
+           Absolutely positioned so it costs NO layout space: the card must not
+           shift up and down as a filter comes and goes. Sits tight above the nav
+           bar and centred on the home button, which clears the filter too. The
+           card's text block is top-anchored, so this floats over empty space
+           rather than over Read More.
+           The × is the only tap target; the name capsule is inert, so a stray
+           tap on the label cannot drop the filter. */}
+      {index >= 1 && !!category && (
+        <View pointerEvents="box-none" style={styles.filterDock}>
+          <View
+            style={[styles.filterName, { backgroundColor: colorForCategory(category, categories) }]}
+            pointerEvents="none"
+          >
+            <Text style={styles.filterTxt} numberOfLines={1}>
+              {category}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              log("NAV", "filter pill → clear", { category });
+              setCategory(null);
+            }}
+            hitSlop={12}
+            style={[
+              styles.filterClear,
+              { backgroundColor: darken(colorForCategory(category, categories)) },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Clear the ${category} filter`}
+          >
+            <Feather name="x" size={13} color="#fff" />
+          </Pressable>
+        </View>
+      )}
+
       {/* bottom ribbon */}
       <View style={styles.navSafe}>
         <View style={styles.navBar}>
           <Pressable onPress={() => go(0)} style={styles.navBtn} hitSlop={10}>
             <Feather name="search" size={22} color={isCategories ? "#fff" : "#8e8e8e"} />
           </Pressable>
-          <Pressable onPress={() => go(1)} style={styles.navBtn} hitSlop={10}>
+          <Pressable onPress={goHome} style={styles.navBtn} hitSlop={10}>
             <Feather name="home" size={22} color={isHomeActive ? "#fff" : "#8e8e8e"} />
           </Pressable>
           <Pressable
@@ -709,6 +808,60 @@ const styles = StyleSheet.create({
   tileTxtActive: { color: "#1e88e5" },
 
   /* bottom ribbon */
+  /* --- active filter pill --- */
+  // Both pills share FILTER_PILL_H so they read as one control split in two.
+  filterDock: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: BOTTOM_RIBBON_HEIGHT + 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  filterClear: {
+    width: FILTER_PILL_H,
+    height: FILTER_PILL_H,
+    borderRadius: FILTER_PILL_H / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    // Solid, not translucent: whatever is behind must not bleed through and
+    // make the pill unreadable over a light card.
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  filterName: {
+    height: FILTER_PILL_H,
+    maxWidth: "60%",
+    // Horizontal padding only. Vertical fit comes from FILTER_PILL_H vs
+    // lineHeight above; an explicit lineHeight is essential because RN
+    // otherwise reserves ascender/descender space and the pill reads as
+    // padded even at paddingVertical: 0.
+    paddingHorizontal: 11,
+    paddingVertical: 0,
+    borderRadius: FILTER_PILL_H / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  filterTxt: {
+    color: "#fff",
+    fontSize: FILTER_TXT_SIZE,
+    lineHeight: FILTER_TXT_LINE,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+    includeFontPadding: false, // Android: drops the extra glyph box padding
+    textAlignVertical: "center",
+  },
+
   navSafe: { backgroundColor: "#000" },
   navBar: {
     backgroundColor: "#000",

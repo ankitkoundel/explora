@@ -1,6 +1,6 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-20):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Phase 3 in progress.
+> **STATUS (2026-08-20):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Navigation audit ✅ (all follow-ups closed) · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Phase 3 in progress.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
@@ -373,10 +373,15 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
   (`last:segment` stores the KEY, not a page number — usage reordering made the old index
   unsafe); the conflicting swipe responder on Categories is gone; "All" is a real control
   with a visible active state. Two items remain, below.
-- **Filter indicator on the feed** — the active category is only visible on the Categories
-  page (blue outline). A chip in the segment top stripe is the remaining piece; the owner
-  chose the home button as the primary clear action, so the chip is an indicator, not a
-  control. Back also clears the filter as a shortcut.
+- ~~**Filter indicator on the feed**~~ ✅ **DONE 2026-08-20** (see CHANGELOG). A coloured
+  pill above the home button, shown only while filtering, with a tappable × to clear. Also
+  fixed a regression found while building it: the home button had never actually cleared
+  the filter despite that being decided during the audit — it was only implemented in the
+  back ladder. A filter is now visible while reading and escapable three ways (×, home,
+  back).
+  Colours are derived from a category's POSITION in the admin-ordered list, not stored.
+  If categories are ever reordered, pill colours shift with them — acceptable, but worth
+  knowing before anyone reports it as a bug.
 - ~~**Preload render loop**~~ ✅ **DONE 2026-08-20** (see CHANGELOG). Cause was
   `onPageScroll` firing `preloadSegment` on every animation frame of a swipe; now guarded
   by a ref to once per neighbour per gesture. Fixing it exposed a cold-start race that had

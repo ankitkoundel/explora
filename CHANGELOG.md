@@ -1,5 +1,55 @@
 # CHANGELOG
 
+## 2026-08-20 — Active-filter pill, and the home button actually clearing filters
+
+**Context:** the last item left over from the navigation audit. Clearing a filter was
+solved there; knowing you were IN one was not. A reader who filtered by Nature yesterday
+reopened the app into a Nature-only feed with nothing on screen explaining why there was
+less content than usual.
+
+**Bug fixed first (regression against an agreed decision).** During the audit we decided
+the home button would clear the active filter. It was only ever implemented in the back
+ladder — the nav bar button was still a bare `go(1)`, so tapping home landed on the first
+segment while STILL filtered. Home now clears the filter before navigating, so home and
+back agree. Home means "everything"; landing on the first segment while narrowed was the
+exact trap the button exists to escape.
+
+**The pill.** `(Nature) (×)` centred above the home button, 10px above the nav bar,
+shown only on feed pages and only while a filter is active.
+
+Design decisions worth keeping:
+- **Absolutely positioned**, so it costs no layout space. In normal flow the card would
+  shift up and down every time a filter came or went.
+- **Only the × is tappable**; the name capsule is `pointerEvents="none"`. The owner raised
+  accidental taps as a concern given Read More sits on the same screen — a stray tap on
+  the label now does nothing. (In practice the two are far apart: the card's text block is
+  top-anchored, so Read More sits around mid-screen while the pill hugs the nav bar.)
+- **Solid fill, not translucent**, so card content behind cannot bleed through.
+
+**Colour per category — by POSITION, not by name hash.** Hashing names into an 8-colour
+palette was tried first and distributed badly: Science, Technology and History all landed
+on the same colour, and 12 sample names used only 5 of 8 slots. Using each category's
+index in the admin-ordered list guarantees distinct colours for the first eight and wraps
+cleanly beyond. A name hash survives only as a fallback for the moment before the category
+list has loaded, so the pill is never colourless. Nothing is stored — colours are derived,
+so there is no migration and a category added in the admin picks one up with no code
+change. The × uses the same colour darkened 22%, so the halves read as one control.
+
+**Sizing note worth remembering.** Getting the pill to hug its text took two things that
+are easy to miss: an explicit `lineHeight` (RN reserves ascender/descender space, so a
+Text node is taller than its font size) and `includeFontPadding: false` (Android pads
+around the full glyph box, including room for accents the text never uses). Without those,
+`paddingVertical: 0` still looks padded. The shell thickness is now a single expression —
+`FILTER_PILL_H = FILTER_TXT_LINE + 4` — so it can be tuned in one place.
+
+**Result:** a filter is now visible while reading and escapable three ways — the ×, home,
+and back. Redundant by design: each matches a different instinct and none costs anything.
+
+**Rejected along the way:** a full-width banner above the nav bar (reserves space even
+when unfiltered); a chip pinned inside the top stripe (scrolls out of view, defeating an
+indicator); appending the category to the active segment name (workable, but the owner
+preferred a separate control).
+
 ## 2026-08-20 — Preload render loop fixed, plus a boot race it exposed
 
 **Context:** flagged during the navigation audit. `Preload skipped (cached)` was firing
