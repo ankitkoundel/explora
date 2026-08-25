@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## 2026-08-25 — Bulk Upload page: registry-derived column hints, duplicates shown
+
+**Context:** immediately after the bulk-upload backend migration, three problems in
+`admin/src/pages/BulkUpload.jsx` — two found during that session's verification, one
+found while reading the file to fix them.
+
+**The "Expected columns" hint was wrong, not merely stale.** It came from a hardcoded
+`switch` that grouped Believe It or Not with news/movie-minute/read-bites and returned
+`title, summary, image`. Believe has no `summary` field; it has `fact`. Anyone building a
+spreadsheet from that hint would have had every row rejected, and the hint had no way to
+know that `fullArticle`, `readMoreUrl` and `category` now import. It is now derived from
+`@explora/shared` SEGMENTS, split into required and optional, with a note that column
+matching ignores capitals and that numbered columns accept either spelling. The segment
+dropdown — a second hardcoded copy of the segment list three lines below the first — is
+derived from the same source.
+
+**Duplicates are displayed.** The count was always in the response and the page never
+showed it, so a re-import read "Processed 2, Success 0, Errors 0" — accurate, and
+explaining nothing. There is now a Duplicates badge, a "Duplicates skipped" line in the
+result, and a distinct toast when a run imports nothing because every row already exists.
+
+**The progress counter was printing the same number twice.** `{processed}/{processed}`
+displayed "2/2" from the first poll regardless of actual progress; the bar beneath it was
+correct, which is why it looked plausible. Current row and total are now separate values.
+Not on any list — found while reading the file.
+
+**Known gap remaining on this page:** the admin API client's 60-second timeout still
+outruns large imports even though the server completes them (docs/REGRESSION.md gap 8).
+That belongs with the Phase 4 background-job work, not here.
+
+
 ## 2026-08-25 — Bulk upload on the engine registry; the six `models/` wrappers deleted
 
 **Context:** the fifth and last Stage 2D audit item, and the last structural duplication

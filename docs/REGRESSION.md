@@ -50,6 +50,11 @@ that no longer exists.
       top10's two-field title+category matching
 - [ ] Bulk Upload — click "Download report" after a run with failures; the CSV
       has a `status` and `reason` column against every input row
+- [ ] Bulk Upload — the "Required columns" hint matches the segment: Believe
+      shows `fact` (NOT `summary`), Read Bites offers `affiliateLink` but no
+      `readMoreUrl`, Top 10 lists both arrays plus `category`. The hint is
+      derived from @explora/shared, so a wrong value here means the shared
+      registry drifted from engine/registry.js
 - [ ] Backend console shows structured pino lines for the import, not raw
       console.log output
 
@@ -100,8 +105,8 @@ built halfway and never connected end to end. None was caused by 2D.
    §5 specifies `/api/v1/auth/login`. The live route is the former. Needs a
    decision, then one of the two documents corrected.
 
-6. **Bulk Upload's "Expected columns" hint is wrong, not merely stale.** Found
-   2026-08-25. `admin/src/pages/BulkUpload.jsx` builds that line from a
+6. **~~Bulk Upload's "Expected columns" hint is wrong~~ — RESOLVED 2026-08-25.** Found
+   and fixed the same day. `admin/src/pages/BulkUpload.jsx` builds that line from a
    hardcoded `expectedBySegment` switch — a seventh copy of segment knowledge.
    For Believe It or Not it says `title, summary, image`, but Believe has no
    `summary` field; it has `fact`. Anyone following the hint would build a
@@ -109,7 +114,7 @@ built halfway and never connected end to end. None was caused by 2D.
    `readMoreUrl` or `category`, all of which now import. Fix: drive the line off
    `packages/shared` SEGMENTS instead of the switch.
 
-7. **Duplicates are counted but never displayed.** The import response carries a
+7. **~~Duplicates are counted but never displayed~~ — RESOLVED 2026-08-25.** The import response carries a
    `duplicates` count and the report marks each such row, but `BulkUpload.jsx`
    renders only Processed / Success / Errors. A re-import therefore reads
    "Processed 2, Success 0, Errors 0", which is accurate and tells the admin

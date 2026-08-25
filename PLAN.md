@@ -346,10 +346,16 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
   Side effect worth knowing: `category` now imports on all six segments. The legacy
   builders copied it for top10 only, so every previous bulk import on the other five
   landed uncategorised even when the spreadsheet had the column.
-- Three follow-ups this work surfaced, none blocking (detail in docs/REGRESSION.md
-  "Known gaps" 6–8): the admin's "Expected columns" hint is hardcoded AND wrong for
-  Believe; the `duplicates` count is returned but never displayed; and the admin API
-  client's 60-second timeout outruns large imports even though the server completes them.
+- Three follow-ups this work surfaced (detail in docs/REGRESSION.md "Known gaps" 6–8).
+  Two are DONE 2026-08-25: the admin's "Expected columns" hint (hardcoded AND wrong for
+  Believe — it offered `summary` for a segment whose field is `fact`) and the invisible
+  `duplicates` count are both fixed, the hint now derived from @explora/shared. A third
+  bug was found while fixing them and is also done: the progress counter printed the total
+  twice, so it read "2/2" from the first poll regardless of progress.
+  STILL OPEN: the admin API client's 60-second timeout outruns large imports even though
+  the server completes them. Belongs with the Phase 4 background-job move (F11), since the
+  same constraint makes local-disk temp files and reports unsuitable for more than one
+  server instance.
 - **Collapse the field-definition duplication.** Field shapes now live in BOTH
   `engine/registry.js` and `packages/shared`, and adding a field means editing both —
   this bit during Read More. Options: serve the registry from an endpoint the admin
