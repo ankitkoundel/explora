@@ -10,10 +10,13 @@ const {
   searchableFields,
   publicProjection,
   detailProjection,
-  derivedFlags,
 } = require("./registry");
 const { getModel } = require("./modelFactory");
 const { processAndUpload, deleteByUrls } = require("./imageService");
+// pickBody/applyFlags moved to docBuilder.js (Phase 3) so the bulk CSV importer
+// can use the SAME rules rather than a second copy that drifts. Behaviour here
+// is unchanged.
+const { pickBody, applyFlags } = require("./docBuilder");
 
 /* ------------------------------ envelope ------------------------------ */
 const ok = (res, data, meta) =>
@@ -148,53 +151,6 @@ async function listAdmin(req, res) {
     { items: rows.map(serialize) },
     { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
   );
-}
-
-/**
- * Keep derived boolean flags in step with their source fields. Called on every
- * write. A flag is only touched when its source field is part of this write, so
- * a partial update that never mentions fullArticle leaves hasFullArticle alone.
- * This is what lets a feed card know a body exists without carrying it.
- */
-function applyFlags(cfg, out) {
-  for (const [flagName, sourceField] of Object.entries(derivedFlags(cfg))) {
-    if (Object.prototype.hasOwnProperty.call(out, sourceField)) {
-      out[flagName] = String(out[sourceField] || "").trim().length > 0;
-    }
-  }
-  return out;
-}
-
-/** Build+validate a document body from registry config (create or update). */
-function pickBody(cfg, body, { partial = false } = {}) {
-  body = body || {};
-  const out = {};
-  const errors = [];
-  for (const [name, def] of Object.entries(cfg.fields)) {
-    let v = body[name];
-    if (def.type === "stringArray") {
-      if (v === undefined) continue;
-      if (typeof v === "string") {
-        try { v = JSON.parse(v); } catch { v = null; }
-      }
-      if (!Array.isArray(v)) { errors.push(`${name} must be an array`); continue; }
-      out[name] = v.map((x) => String(x ?? ""));
-      continue;
-    }
-    if (v === undefined || v === null || String(v).trim() === "") {
-      if (def.required && !partial) errors.push(`${name} is required`);
-      // An OPTIONAL field submitted explicitly as empty is a deliberate clear.
-      // Without this, blanks were always skipped, so a saved fullArticle or
-      // readMoreUrl could never be removed once set — only replaced.
-      if (partial && !def.required && v !== undefined && v !== null) out[name] = "";
-      continue;
-    }
-    out[name] = String(v).trim().slice(0, def.maxLength || 5000);
-  }
-  const cat = body.category;
-  if (cat !== undefined) out.category = String(cat).trim();
-  else if (cfg.categoryRequired && !partial) errors.push("category is required");
-  return { out, errors };
 }
 
 async function createItem(req, res) {

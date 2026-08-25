@@ -1,0 +1,9 @@
+title,fact,image,fullArticle,readMoreUrl,category
+ZZTEST Longform Import One,A short fact that appears on the card itself.,https://picsum.photos/seed/explorabulk1/800/450,"This row proves long-form content survives a bulk import.
+
+The importer must place this text in fullArticle, which the feed never sends, and must set hasFullArticle to true so a card knows a body exists without carrying it. Before the registry migration a fullArticle column was silently discarded, because the CSV parser lowercased the heading and nothing matched it.
+
+Line breaks and commas inside a quoted cell should also survive intact.",https://example.com/longform-one,Science
+ZZTEST Longform Import Two,This row has an external link but no in-app article.,https://picsum.photos/seed/explorabulk2/800/450,,https://example.com/external-only,Science
+ZZTEST Longform Import Three,This row has neither an article nor a link.,https://picsum.photos/seed/explorabulk3/800/450,,,History
+ZZTEST Longform Import Four,This row is missing its image and must fail.,,"Body text that should never reach the database, because the row is rejected before any image work happens.",,History

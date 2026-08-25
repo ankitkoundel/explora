@@ -32,3 +32,32 @@
 - The Phase 1 global gate protects writes only (correct for public reads).
   Found in 2C testing: admin GETs (stats, listings) were open. adminRouter now
   applies requireAuth to every method. Public reads remain public.
+
+## ADR-007 (2026-08-25): `/api/bulk-upload` keeps its path; only its internals move
+- **Decision:** bulk upload was rewritten onto the engine registry but stays mounted at
+  `/api/bulk-upload/*`. It does NOT move to `/api/v1/admin/bulk-upload/:segment` as
+  PLAN.md §6 originally sketched.
+- **Why:** the R9 violation was business logic living in a route file, and that is fixed
+  by moving it into `engine/bulkUploadService.js` regardless of the URL. Moving the URL
+  additionally drags R8 with it — the response would have to become `{ ok, data }` — and
+  `admin/src/pages/BulkUpload.jsx` reads six fields off a flat response and polls
+  `/progress/:id`. That would have turned a backend migration into a simultaneous
+  frontend rewrite, in the one file where a mistake corrupts content at scale.
+- **Cost, accepted:** docs/API.md keeps a legacy-path section instead of closing it.
+  A v1 move remains available later as a small, isolated, low-risk change.
+
+## ADR-008 (2026-08-25): top10 bulk import is strict about missing points and images
+- **Decision:** a top10 row missing any of its 10 points or 10 images is rejected and
+  named in the error report. The legacy importer required only title + category and saved
+  gaps as empty strings, reporting the row as a success.
+- **Why (owner):** "at least we know at the time of upload whatever is missing and not at
+  the users end." A partly-filled list is valid in the database and broken on a reader's
+  phone, and because the import called it a success nothing surfaced it — it would be
+  found by a reader, not by an admin. Strict also makes the two ways of adding content
+  agree: the admin form already refuses partial lists.
+- **Cost, accepted:** an existing spreadsheet with gaps will now have those rows rejected.
+  Those rows were producing broken lists already, so this surfaces an existing problem
+  rather than creating a new one.
+- **Consequence:** error messages must be worth reading. They name positions
+  (`missing points: 4`), never a guessed column name, since `point4` and `points4` are
+  both accepted headings.

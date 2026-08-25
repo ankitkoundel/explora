@@ -126,10 +126,39 @@ yet cover. New code must not target them.
 - `/api/category/*` — Category Manager
 - `/api/bulk-upload/*` — Bulk Upload (CSV/JSON import, with progress polling)
 
-`bulk-upload` still imports the six files in `models/`. Those are guarded wrappers
-that reuse the engine's schemas rather than defining competing ones, so they cost
-nothing — but they must not be deleted until bulk upload moves onto the engine
-registry (Phase 3).
+`bulk-upload` is registry-driven since 2026-08-25 — only its PATH is legacy. Its
+internals live in `engine/bulkUploadService.js` and read every per-segment detail
+from `engine/registry.js`, so it is not "not for new work" in the way the other
+two are. The path was kept deliberately (ADR-007) because moving it under
+`/api/v1` would force the `{ ok, data }` envelope and break the admin page, which
+reads a flat response. The six `models/` wrapper files it used to import were
+deleted the same day; `models/Category.js` and `models/SegmentControl.js` remain
+in use.
+
+```
+POST   /api/bulk-upload/init                  -> { uploadId }
+POST   /api/bulk-upload/:segment?uploadId=…   multipart `file` (.csv or .json)
+GET    /api/bulk-upload/progress/:id          -> live counts (auth required)
+GET    /api/bulk-upload/report/:id            -> CSV, one row per input row (auth required)
+```
+
+Import response (flat, NOT the v1 envelope — see ADR-007):
+`{ uploadId, processed, success, duplicates, errorCount, errors: [{ index, reason, raw }], reportUrl }`
+
+Import rules, all derived from the registry:
+- **Columns** match case-insensitively, ignoring spaces and underscores, so
+  `fullArticle`, `Full Article` and `full_article` all reach the same field. Any
+  registry field is importable, including `fullArticle` and `readMoreUrl`;
+  `hasFullArticle` is set exactly as it is on a normal write.
+- **Array columns** accept singular or plural: `point1..point10` or
+  `points1..points10`, `image1..image10` or `images1..images10`.
+- **`category`** is importable on all six segments (required for top10).
+- **Duplicates** are skipped, matched on the segment's `dedupeOn` fields — title,
+  `question` for tell-me-why, title + category for top10.
+- **top10 is strict** (ADR-008): a row missing any point or any image is rejected,
+  not saved with blanks.
+- **Over-length values** are rejected rather than truncated.
+- One bad row never aborts the file; every row's outcome appears in the report.
 
 **Deleted in Stage 2D:** `GET /api/<segment>/list`, `POST /upload`, `PUT /:id`,
 `DELETE /:id` and `POST /bulk-delete` for all six segments, plus a dead seventh

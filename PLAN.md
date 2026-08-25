@@ -1,6 +1,6 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-20):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A–2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Bookmarks ✅ · Phase 3: bulk-upload migration is the last 2D-audit item.
+> **STATUS (2026-08-25):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A–2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Bookmarks ✅ · Bulk upload on the registry ✅ (all five 2D-audit items now closed; the six `models/` wrappers are deleted). Phase 3 continues with indexes, caching and the shared-registry duplication.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
@@ -224,7 +224,7 @@ POST   /api/v1/admin/content/:segment            (multipart) create
 PUT    /api/v1/admin/content/:segment/:id        (multipart) update
 DELETE /api/v1/admin/content/:segment/:id
 POST   /api/v1/admin/content/:segment/bulk-delete   { ids: [] }
-POST   /api/v1/admin/bulk-upload/:segment           CSV/JSON import
+POST   /api/bulk-upload/:segment                    CSV/JSON import (path kept — ADR-007)
 GET    /api/v1/admin/content/:segment            offset-paginated with total
 PUT    /api/v1/admin/segments/:key/toggle        { enabled }
 POST   /api/v1/admin/segments/reorder            { keys: [] }
@@ -323,8 +323,9 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
   engine; `grep` finds no per-segment controller/manager/screen duplicates; mobile API
   layer has zero fallback hacks. 15 legacy backend files deleted in 2D (42 → 27 JS files).
   Three admin-only legacy route families survive by design (`/api/segment`, `/api/category`,
-  `/api/bulk-upload`) plus the six guarded `models/` wrappers that `bulkUploadRoutes.js`
-  imports — both retire in Phase 3.
+  `/api/bulk-upload`). The six guarded `models/` wrappers were deleted on 2026-08-25 once
+  bulk upload — their last importer — moved onto the registry. `/api/bulk-upload` keeps
+  its path deliberately (ADR-007); only its internals were legacy, and they no longer are.
 
 ### Phase 3 — Speed & scale, round 1 (fixes F5, F6, F7, F9-partial, F10)
 - Text indexes on searchable fields; `createdAt` indexes; switch app feed to cursor
@@ -333,12 +334,22 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
 - Mobile polish: verify FlatList tuning (`getItemLayout`, `windowSize`,
   `removeClippedSubviews`), expo-image caching, prefetch next page at 60% scroll.
 - Measure and record in CHANGELOG: cold start, first-feed-paint, search latency.
-- Move bulk upload onto the engine registry, then delete the six `models/` wrappers and
-  the `/api/bulk-upload` legacy family. This is the last structural duplication left.
-  NOTE (2026-08-19): bulk upload does not know about `fullArticle` or `readMoreUrl`. A
-  CSV import leaves them empty and `hasFullArticle` false, which is correct — but it
-  means long-form content cannot be bulk imported. Worth adding when bulk upload moves
-  to the registry rather than patching the legacy route.
+- **DONE 2026-08-25 — bulk upload moved onto the engine registry.** Logic now lives in
+  `engine/bulkUploadService.js`; the route file is routing only. The six `models/`
+  wrappers are deleted. The 2026-08-19 note below is closed: `fullArticle` and
+  `readMoreUrl` import correctly and `hasFullArticle` is set by the same `applyFlags` the
+  admin write path uses, because both now share `engine/docBuilder.js`. The enabling fix
+  was case-insensitive column matching — the CSV parser lowercases headers, so a literal
+  match against camelCase registry names would have silently imported nothing while
+  reporting success. `/api/bulk-upload` keeps its path by decision (ADR-007), so the
+  "legacy family" half of this item is deliberately NOT done.
+  Side effect worth knowing: `category` now imports on all six segments. The legacy
+  builders copied it for top10 only, so every previous bulk import on the other five
+  landed uncategorised even when the spreadsheet had the column.
+- Three follow-ups this work surfaced, none blocking (detail in docs/REGRESSION.md
+  "Known gaps" 6–8): the admin's "Expected columns" hint is hardcoded AND wrong for
+  Believe; the `duplicates` count is returned but never displayed; and the admin API
+  client's 60-second timeout outruns large imports even though the server completes them.
 - **Collapse the field-definition duplication.** Field shapes now live in BOTH
   `engine/registry.js` and `packages/shared`, and adding a field means editing both —
   this bit during Read More. Options: serve the registry from an endpoint the admin

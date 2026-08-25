@@ -31,6 +31,17 @@
 //                 Set true per segment where restating the question or fact
 //                 genuinely helps; it then renders as a standfirst (muted
 //                 italic above a divider), not as body text.
+//   dedupeOn    — which field(s) make a row unique, used by bulk import to
+//                 skip rows that already exist. Added 2026-08-25 when bulk
+//                 upload moved onto the registry: this rule previously lived
+//                 per-segment inside bulkUploadRoutes.js, which is the exact
+//                 duplication R7 forbids. Values below reproduce the legacy
+//                 behaviour exactly. A segment that omits it falls back to its
+//                 first required field, so forgetting to set it means "still
+//                 checks for duplicates" rather than "silently imports the
+//                 same rows twice". NOT mirrored into packages/shared: that
+//                 mirror is for what the admin's forms display, and this is a
+//                 storage rule the client never needs.
 // ============================================================================
 
 const IMG_LANDSCAPE = { width: 480, height: 270 };
@@ -70,6 +81,7 @@ const REGISTRY = {
       readMoreUrl: { ...READ_MORE_URL },
     },
     readerShowsSummary: false,
+    dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -84,6 +96,7 @@ const REGISTRY = {
       readMoreUrl: { ...READ_MORE_URL },
     },
     readerShowsSummary: false,
+    dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -104,6 +117,7 @@ const REGISTRY = {
       fullArticle: { ...FULL_ARTICLE },
     },
     readerShowsSummary: false,
+    dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -118,6 +132,7 @@ const REGISTRY = {
       readMoreUrl: { ...READ_MORE_URL },
     },
     readerShowsSummary: false,
+    dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -132,6 +147,8 @@ const REGISTRY = {
       readMoreUrl: { ...READ_MORE_URL },
     },
     readerShowsSummary: false,
+    // This segment has no title — the question is what makes a row unique.
+    dedupeOn: ["question"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
   },
 
@@ -148,6 +165,9 @@ const REGISTRY = {
     // Array of 10 portrait images stored in `images`
     imageArray: { field: "images", count: 10, ...IMG_PORTRAIT },
     categoryRequired: true, // legacy behavior: top10 always has a category
+    // The same title under two categories is a legitimate second list
+    // ("Top 10 Beaches" in Travel and in Photography), so both fields count.
+    dedupeOn: ["title", "category"],
   },
 };
 
@@ -223,6 +243,20 @@ function hasReadMore(cfg) {
   return Boolean(cfg?.fields?.fullArticle || cfg?.fields?.readMoreUrl);
 }
 
+/**
+ * Which field(s) identify an existing row, for bulk import's duplicate skip.
+ * Falls back to the first required field so a segment added without a
+ * `dedupeOn` still gets duplicate protection rather than silently losing it.
+ * Returns [] only if a segment has no required fields at all.
+ */
+function dedupeFields(cfg) {
+  if (Array.isArray(cfg?.dedupeOn) && cfg.dedupeOn.length) return cfg.dedupeOn;
+  const firstRequired = Object.entries(cfg?.fields || {}).find(
+    ([, def]) => def.required && def.type === "string"
+  );
+  return firstRequired ? [firstRequired[0]] : [];
+}
+
 module.exports = {
   REGISTRY,
   SEGMENT_KEYS,
@@ -231,6 +265,7 @@ module.exports = {
   publicProjection,
   detailProjection,
   derivedFlags,
+  dedupeFields,
   hasReadMore,
   readerShowsSummary,
 };

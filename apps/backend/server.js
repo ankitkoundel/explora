@@ -93,9 +93,13 @@ app.use((req, res, next) => {
 });
 
 /* --------------------------------- routes -------------------------------- */
-// ENGINE FIRST: registering the registry-built models before bulkUploadRoutes
-// loads means the richer schemas (with category + indexes) win, and the
-// guarded legacy model files simply reuse them.
+// The engine builds every content model from engine/registry.js. This used to
+// carry an "ENGINE FIRST" warning: the six models/ wrapper files declared their
+// own thinner schemas, guarded with `mongoose.models.X ||`, so whichever loaded
+// first won the registration. Those wrappers were deleted on 2026-08-25 once
+// bulk upload — their last importer — moved onto the registry, so the load
+// order no longer decides anything. Kept explicit rather than implicit because
+// the models must be registered before any router that resolves them.
 require("./engine/modelFactory");
 const { publicRouter: v1Public, adminRouter: v1Admin } = require("./engine/routes");
 
@@ -112,6 +116,10 @@ app.use("/api/v1/admin", v1Admin);
 // Kept legacy routes: these serve admin-only pages not yet migrated to the
 // engine — Category Manager, Segment Manager, Bulk Upload. The six per-segment
 // content route families were deleted in Stage 2D.
+// /api/bulk-upload keeps its path deliberately (docs/DECISIONS.md, 2026-08-25):
+// its internals are now registry-driven, but moving the URL under /api/v1 would
+// force the { ok, data } envelope and break admin/src/pages/BulkUpload.jsx,
+// which reads a flat response and polls /progress/:id.
 app.use("/api/category", categoryRoutes);
 app.use("/api/segment", segmentRoutes);
 app.use("/api/bulk-upload", bulkUploadRoutes);

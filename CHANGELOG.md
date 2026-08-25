@@ -1,5 +1,79 @@
 # CHANGELOG
 
+## 2026-08-25 — Bulk upload on the engine registry; the six `models/` wrappers deleted
+
+**Context:** the fifth and last Stage 2D audit item, and the last structural duplication
+in the backend. `routes/bulkUploadRoutes.js` was ~450 lines holding a private
+`SEGMENT_CONFIG` that restated every segment's fields, its own image downloader, its own
+Sharp/S3 pipeline and six per-segment document builders. It was the R9 "logic in routes"
+violation, and it was the only remaining importer of the six `models/` wrapper files.
+
+**What changed:** the logic moved to `engine/bulkUploadService.js`, which reads every
+per-segment detail from `engine/registry.js`, builds documents with the same
+`docBuilder` the admin write path uses, and uploads images through the same
+`engine/imageService`. The route file is now ~120 lines of routing. A field added to the
+registry is importable immediately, with no change to any bulk-upload file.
+
+**Three general mechanisms, not bulk-upload special cases:**
+- **`pickBody` and `applyFlags` extracted to `engine/docBuilder.js`.** They were private
+  to `controller.js`, so any second write path had to reimplement required-field rules and
+  derived-flag maintenance. Both write paths now share one implementation, which is what
+  makes `hasFullArticle` correct on import BY CONSTRUCTION rather than by a second copy
+  that happens to agree today.
+- **`processUrlAndUpload` added to `engine/imageService.js`.** The engine could only
+  handle an image that had already arrived from a browser. Fetching one from a URL — with
+  retries, a protocol check and a 15 MB ceiling the legacy downloader never had — is now
+  an engine capability rather than something stranded in a route file.
+- **`dedupeOn` added to the registry.** Which fields make a row unique (title; `question`
+  for tell-me-why; title + category for top10) was hardcoded per segment inside the route.
+  It is now configuration, with a fallback to the first required field so a future segment
+  gets duplicate protection even if whoever adds it forgets.
+
+**Behaviour changes, all deliberate:**
+- **Long-form content is importable.** `fullArticle` and `readMoreUrl` columns now work,
+  and `hasFullArticle` is set exactly as it is on a normal save. This closes the
+  2026-08-19 PLAN note. The enabling fix was case-insensitive column matching: the CSV
+  parser lowercases headers, so a literal match against camelCase registry names would
+  have imported a correctly-named `fullArticle` column as nothing and still reported
+  success.
+- **`category` now imports on all six segments.** The legacy builders copied it for top10
+  only, so every bulk import on the other five silently landed uncategorised even when the
+  spreadsheet had the column. Nobody decided that; the code simply didn't carry the field.
+- **top10 import is strict (ADR-008).** A row missing any point or any image is rejected
+  and named in the report instead of saving with blank slots. Error messages name
+  positions (`missing points: 4`) rather than a column name, because both `point4` and
+  `points4` are valid headings and guessing one sends the reader hunting for a column
+  their file does not contain.
+- **Over-length values fail instead of being silently truncated.** Trimming to `maxLength`
+  is right for a person watching a textarea and wrong for a file of 500 rows nobody is
+  watching.
+- **`/progress/:id` and `/report/:id` now require the admin token.** The global gate
+  leaves every GET public for the mobile app, which meant a guessed upload id exposed
+  import progress and the report rows themselves.
+
+**Unchanged on purpose:** multi-row CSV/JSON import, per-row validation, per-row errors
+that never abort the file, the downloadable report, the progress endpoint the admin
+polls, both `point`/`points` and `image`/`images` column spellings, and the
+`/api/bulk-upload` path itself (ADR-007). Readable S3 object keys were kept for imports
+too — a bulk run can add hundreds of objects at once, and `zztest-longform-import-one-971357dc.webp`
+is findable in the S3 console where a bare UUID is not.
+
+**Deletions:** `models/NewsContent.js`, `Top10Content.js`, `MovieMinuteContent.js`,
+`ReadBitesContent.js`, `BelieveContent.js`, `TellMeWhyContent.js`. Confirmed by searching
+the tree for importers, not by trusting the docs. `models/Category.js` and
+`models/SegmentControl.js` remain in use. The ENGINE FIRST comment in `server.js` was
+rewritten: it described a load-order constraint that existed only because those wrappers
+could win a schema registration race, and that race no longer exists.
+
+**Verified before deleting anything** (2D method — prove the new path, then remove):
+baseline fixture imported 2/2; re-run reported both as duplicates; longform fixture
+imported 3 of 4 with row 4 failing on `image is required`; top10 fixture imported 1 of 2
+with row 2 failing on `missing points: 4`, then reported row 1 as a duplicate on re-run,
+confirming two-field matching. `GET /api/v1/content/believe` showed `hasFullArticle` true
+on the row with a body and false on the rows without, with the body itself absent from the
+list response.
+
+
 ## 2026-08-20 — Bookmarks display: saved articles as a browsable feed
 
 **Context:** the fourth of five Stage 2D audit items. `utils/bookmarks.js` had always
