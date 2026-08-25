@@ -10,11 +10,14 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
+  Text,
   useWindowDimensions,
   View
 } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import PagerView from "react-native-pager-view";
 import useSegmentList from "../hooks/useSegments";
+import { useFeedMode } from "../context/FeedMode";
 import { log } from "../utils/logger";
 import { emitDt } from "../utils/perfBus";
 import ItemCard from "./ItemCard";
@@ -54,9 +57,20 @@ export default function SegmentPager({
   const usableHeight = Math.max(300, height - TOP_SAFE_PAD);
   const pageStyle = useMemo(() => ({ height: usableHeight }), [usableHeight]);
 
+  // Read BEFORE mergedBaseParams below: that useMemo runs during this render and
+  // referencing savedMode before its const declaration would throw.
+  const { saved: savedMode } = useFeedMode();
+
   const mergedBaseParams = useMemo(
-    () => ({ ...(baseParams || {}), ...(category ? { category } : {}) }),
-    [baseParams, category]
+    // `saved` comes from context rather than props: the six Screen files between
+    // TabPager and here are passthroughs, and threading one boolean would mean
+    // editing eight files. useSegments strips it before any request.
+    () => ({
+      ...(baseParams || {}),
+      ...(category ? { category } : {}),
+      ...(savedMode ? { saved: true } : {}),
+    }),
+    [baseParams, category, savedMode]
   );
 
   // v1 contract (2B): plain params — the legacy wrapper object and the dead
@@ -71,8 +85,13 @@ export default function SegmentPager({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const overlayAnim = useRef(new Animated.Value(1)).current;
 
+// Fade the skeleton once loading finishes, EVEN IF THERE ARE NO ITEMS.
+// Previously this required items.length > 0, so an empty result left the
+// skeleton up forever — a filtered category with no content in this segment
+// looked like a permanent loading state, and every un-bookmarked segment would
+// have done the same in saved mode.
 useEffect(() => {
-  if (!loading && items && items.length > 0) {
+  if (!loading) {
     Animated.timing(overlayAnim, {
       toValue: 0,
       duration: 400,
@@ -312,6 +331,30 @@ useEffect(() => {
   }
   };
 
+  const isEmpty = !loading && data.length === 0;
+
+  if (isEmpty) {
+    return (
+      <View style={styles.emptyRoot}>
+        <MaterialCommunityIcons
+          name={savedMode ? "bookmark-outline" : "text-search"}
+          size={44}
+          color="#c7c7c7"
+        />
+        <Text style={styles.emptyTitle}>
+          {savedMode ? "Nothing saved here yet" : "Nothing to show"}
+        </Text>
+        <Text style={styles.emptySub}>
+          {savedMode
+            ? "Tap the bookmark icon on an article to save it, and it will appear here."
+            : category
+            ? `No articles in ${category} for this section. Swipe to another section, or clear the filter.`
+            : "No articles in this section yet. Pull down to refresh."}
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <View
       style={{ flex: 1, paddingTop: TOP_SAFE_PAD, backgroundColor: "#fff" }}
@@ -384,4 +427,18 @@ useEffect(() => {
 }
 
 const styles = StyleSheet.create({
+  // Shown whenever a segment resolves to zero items — an empty saved list, or a
+  // category filter with no matches here. Before this, the skeleton simply never
+  // faded and the screen looked stuck.
+  emptyRoot: {
+    flex: 1,
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 36,
+    gap: 10,
+  },
+  emptyTitle: { fontSize: 17, fontWeight: "700", color: "#111", marginTop: 4 },
+  emptySub: { fontSize: 14, lineHeight: 21, color: "#6B7280", textAlign: "center" },
+
 });

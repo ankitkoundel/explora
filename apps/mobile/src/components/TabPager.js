@@ -17,6 +17,8 @@ import {
 } from "react-native";
 import PagerView from "react-native-pager-view";
 import { fetchCategories, fetchSegments, preloadSegment } from "../hooks/useSegments";
+import { FeedModeProvider } from "../context/FeedMode";
+import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
 import { log } from "../utils/logger";
 
@@ -44,6 +46,10 @@ const SCREENS = {
 const FILTER_TXT_SIZE = 13;
 const FILTER_TXT_LINE = 15;
 const FILTER_PILL_H = FILTER_TXT_LINE + 4; // 19
+
+// Saved mode is not a category, so it sits outside the rotating palette and
+// always wears the same colour — the reader learns one shape for "my stuff".
+const SAVED_COLOR = "#111827";
 
 // Bright, playful palette for the active-filter pill. Every colour here is
 // dark enough for white text — check contrast before adding more.
@@ -115,6 +121,7 @@ const ProfileOverlay = memo(function ProfileOverlay({
   visible,
   onClose,
   segments,
+  savedCount,
   onApplyVisibility,
 }) {
   const [vis, setVis] = useState({});
@@ -165,9 +172,28 @@ const ProfileOverlay = memo(function ProfileOverlay({
           ))}
 
           <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Saved</Text>
+          {/* Was a hardcoded empty state that never called getBookmarks — the
+              bookmark icon saved correctly, but nothing ever displayed it.
+              Saved articles now live behind the "Saved" tile on the Categories
+              page, browsable segment by segment like any other feed. */}
           <View style={styles.emptyWrap}>
-            <Text style={styles.emptyTitle}>It’s Empty Here</Text>
-            <Text style={styles.emptySub}>Click on the bookmark icon to save an article</Text>
+            {savedCount > 0 ? (
+              <>
+                <Text style={styles.emptyTitle}>
+                  {savedCount} saved {savedCount === 1 ? "article" : "articles"}
+                </Text>
+                <Text style={styles.emptySub}>
+                  Open the “Saved” tile on the categories screen to read them.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.emptyTitle}>It’s Empty Here</Text>
+                <Text style={styles.emptySub}>
+                  Tap the bookmark icon on an article to save it.
+                </Text>
+              </>
+            )}
           </View>
         </ScrollView>
       </View>
@@ -179,7 +205,10 @@ const ProfileOverlay = memo(function ProfileOverlay({
 const CategoriesPage = memo(function CategoriesPage({
   categories,
   activeCategory,
+  savedMode,
+  savedCount,
   onPickCategory,
+  onPickSaved,
   onOpenSearch,
 }) {
   // NOTE: this page deliberately installs NO touch responder. Horizontal swipe
@@ -192,9 +221,15 @@ const CategoriesPage = memo(function CategoriesPage({
   // only to give React a stable key — it must never reach the API, or the
   // backend searches for a category literally named __all__ and returns
   // nothing.
+  // Three kinds of tile: "Saved" switches the feed to a local source, "All"
+  // clears the filter, everything else IS a filter. Sentinel ids exist only to
+  // give React stable keys and must never reach the API.
   const pick = useCallback(
-    (c) => onPickCategory?.(c?.isAll ? null : c?.key ?? c?.id ?? null),
-    [onPickCategory]
+    (c) => {
+      if (c?.isSaved) return onPickSaved?.();
+      onPickCategory?.(c?.isAll ? null : c?.key ?? c?.id ?? null);
+    },
+    [onPickCategory, onPickSaved]
   );
 
   const logoLarge = require("../assets/logo_large.png");
@@ -222,9 +257,11 @@ const CategoriesPage = memo(function CategoriesPage({
 
       <ScrollView contentContainerStyle={styles.gridWrap}>
         {categories.map((c) => {
-          const isActive = c.isAll
-            ? !activeCategory
-            : (c.key ?? c.id) === activeCategory;
+          const isActive = c.isSaved
+            ? !!savedMode
+            : c.isAll
+            ? !savedMode && !activeCategory
+            : !savedMode && (c.key ?? c.id) === activeCategory;
           return (
           <Pressable
             key={c.id ?? c.key ?? c.name}
@@ -232,16 +269,30 @@ const CategoriesPage = memo(function CategoriesPage({
             onPress={() => pick(c)}
             accessibilityRole="button"
             accessibilityState={{ selected: isActive }}
-            accessibilityLabel={c.isAll ? "Show all categories" : `Filter by ${c.name}`}
+            accessibilityLabel={
+              c.isSaved
+                ? `Show saved articles${savedCount ? `, ${savedCount} saved` : ""}`
+                : c.isAll
+                ? "Show all categories"
+                : `Filter by ${c.name}`
+            }
           >
             <View
               style={[
                 styles.tileImgWrap,
                 c.isAll && styles.tileAll,
+                c.isSaved && styles.tileSaved,
                 isActive && styles.tileActive,
               ]}
             >
-              {c.isAll ? (
+              {c.isSaved ? (
+                <View style={styles.tileSavedInner}>
+                  <Feather name="bookmark" size={22} color="#fff" />
+                  {savedCount > 0 && (
+                    <Text style={styles.tileSavedCount}>{savedCount}</Text>
+                  )}
+                </View>
+              ) : c.isAll ? (
                 <Text style={styles.tileAllGlyph}>☰</Text>
               ) : (
                 !!c.image && (
@@ -266,6 +317,12 @@ function TabPagerImpl() {
   const [adminPos, setAdminPos] = useState({});
   const [categories, setCategories] = useState([]);
   const [category, setCategory] = useState(null);
+  // Saved mode is its OWN flag, never a value inside `category`. category is
+  // sent to the API; a sentinel in there is what emptied the feed when
+  // "__all__" leaked into a request. Deliberately NOT persisted: reopening the
+  // app should land in normal content, not in a bookmark list.
+  const [savedMode, setSavedMode] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
 
   const pagerRef = useRef(null);
   const bootDone = useRef(false); // gates persistence until restore has run
@@ -347,6 +404,7 @@ function TabPagerImpl() {
       // as a labelled control instead of a blank image box.
       setCategories([
         { id: "__all__", key: null, name: "All", image: null, position: -1, isAll: true },
+        { id: "__saved__", key: null, name: "Saved", image: null, position: -2, isSaved: true },
         ...cats,
       ]);
 
@@ -474,13 +532,44 @@ function TabPagerImpl() {
   // the first segment while still filtered would leave the reader in a narrowed
   // feed with no obvious way out — the exact trap this button exists to escape.
   // Back clears the filter too (rung 4 of the ladder); both routes agree.
+  // Entering saved mode also drops any category filter: "Saved" is a source,
+  // not a narrowing of the current one, and combining the two would show an
+  // empty feed with two different reasons for it.
+  const enterSaved = useCallback(async () => {
+    log("NAV", "entering saved mode");
+    setCategory(null);
+    setSavedMode(true);
+    go(1);
+  }, [go]);
+
+  const exitSaved = useCallback(() => {
+    log("NAV", "leaving saved mode");
+    setSavedMode(false);
+  }, []);
+
+  // Keep the tile's badge honest. Bookmarks change on the card, not here, so
+  // the count is refreshed whenever the reader is on Categories or opens the
+  // profile sheet — both cheap, both read one AsyncStorage key.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const total = await getBookmarkTotal();
+      if (alive) setSavedCount(total);
+    })();
+    return () => { alive = false; };
+  }, [index, savedMode, profileOpen]);
+
   const goHome = useCallback(() => {
     if (category) {
       log("NAV", "home → clearing category filter", { category });
       setCategory(null);
     }
+    if (savedMode) {
+      log("NAV", "home → leaving saved mode");
+      setSavedMode(false);
+    }
     go(1);
-  }, [category, go]);
+  }, [category, savedMode, go]);
 
   // Back handling (search & resume)
   const isCategories = index === 0;
@@ -501,6 +590,7 @@ function TabPagerImpl() {
   //   2. search resume pending    -> reopen it
   //   3. profile sheet open       -> close it
   //   4. category filter active   -> clear it, stay on this segment
+  //   4b. saved mode on           -> leave it, stay on this segment
   //   5. on Categories (page 0)   -> go to the first segment
   //   6. on a later segment       -> go to the first segment
   //   7. first segment, nothing   -> return false = let Android exit
@@ -532,6 +622,11 @@ function TabPagerImpl() {
         setCategory(null);
         return true;
       }
+      if (savedMode) {
+        log("NAV", "hardwareBackPress → leave saved mode");
+        setSavedMode(false);
+        return true;
+      }
       if (index === 0) {
         log("NAV", "hardwareBackPress → Categories to first segment");
         go(1);
@@ -547,7 +642,7 @@ function TabPagerImpl() {
     };
     const sub = BackHandler.addEventListener("hardwareBackPress", onBack);
     return () => sub.remove();
-  }, [searchOpen, searchResume, searchOrigin, profileOpen, category, index, go]);
+  }, [searchOpen, searchResume, searchOrigin, profileOpen, category, savedMode, index, go]);
 
   // ----- keep active tab centered in the top stripe
   useEffect(() => {
@@ -571,10 +666,14 @@ function TabPagerImpl() {
           <CategoriesPage
             categories={categories}
             activeCategory={category}
+            savedMode={savedMode}
+            savedCount={savedCount}
             onPickCategory={(id) => {
+              setSavedMode(false); // picking a category leaves saved mode
               setCategory(id ?? null);
               go(1);
             }}
+            onPickSaved={enterSaved}
             onOpenSearch={openSearch}
           />
         </View>
@@ -587,6 +686,7 @@ function TabPagerImpl() {
           return (
             <View key={seg.key} style={{ flex: 1, paddingTop: TOP_SAFE_PAD }}>
               {Screen && isActive ? (
+                <FeedModeProvider saved={savedMode}>
                 <Screen
                   segmentKey={seg.key}
                   category={category}
@@ -595,6 +695,7 @@ function TabPagerImpl() {
                     if (searchFocus?.segKey === seg.key) setSearchFocus(null);
                   }}
                 />
+                </FeedModeProvider>
               ) : (
                 <View style={{ flex: 1, backgroundColor: "#fff" }} />
               )}
@@ -665,28 +766,45 @@ function TabPagerImpl() {
            rather than over Read More.
            The × is the only tap target; the name capsule is inert, so a stray
            tap on the label cannot drop the filter. */}
-      {index >= 1 && !!category && (
+      {index >= 1 && (!!category || savedMode) && (
         <View pointerEvents="box-none" style={styles.filterDock}>
           <View
-            style={[styles.filterName, { backgroundColor: colorForCategory(category, categories) }]}
+            style={[
+              styles.filterName,
+              {
+                backgroundColor: savedMode
+                  ? SAVED_COLOR
+                  : colorForCategory(category, categories),
+              },
+            ]}
             pointerEvents="none"
           >
             <Text style={styles.filterTxt} numberOfLines={1}>
-              {category}
+              {savedMode ? "Saved" : category}
             </Text>
           </View>
           <Pressable
             onPress={() => {
+              if (savedMode) {
+                exitSaved();
+                return;
+              }
               log("NAV", "filter pill → clear", { category });
               setCategory(null);
             }}
             hitSlop={12}
             style={[
               styles.filterClear,
-              { backgroundColor: darken(colorForCategory(category, categories)) },
+              {
+                backgroundColor: darken(
+                  savedMode ? SAVED_COLOR : colorForCategory(category, categories)
+                ),
+              },
             ]}
             accessibilityRole="button"
-            accessibilityLabel={`Clear the ${category} filter`}
+            accessibilityLabel={
+              savedMode ? "Leave saved articles" : `Clear the ${category} filter`
+            }
           >
             <Feather name="x" size={13} color="#fff" />
           </Pressable>
@@ -717,6 +835,7 @@ function TabPagerImpl() {
         visible={profileOpen}
         onClose={() => setProfileOpen(false)}
         segments={segsAll}
+        savedCount={savedCount}
         onApplyVisibility={onApplyVisibility}
       />
 
@@ -802,6 +921,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   tileAllGlyph: { color: "#fff", fontSize: 26, lineHeight: 30 },
+
+  /* "Saved" is a source, not a category — same dark treatment as All, with a
+     count so the reader can see at a glance whether anything is in there. */
+  tileSaved: { backgroundColor: SAVED_COLOR, alignItems: "center", justifyContent: "center" },
+  tileSavedInner: { alignItems: "center", justifyContent: "center", gap: 2 },
+  tileSavedCount: { color: "#fff", fontSize: 12, fontWeight: "700" },
 
   /* the current filter is visible at a glance */
   tileActive: { borderWidth: 3, borderColor: "#1e88e5" },

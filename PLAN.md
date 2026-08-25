@@ -1,6 +1,6 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-20):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A ✅ 2B ✅ 2C ✅ 2D ✅) · Navigation audit ✅ (all follow-ups closed) · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Phase 3 in progress.
+> **STATUS (2026-08-20):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A–2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Bookmarks ✅ · Phase 3: bulk-upload migration is the last 2D-audit item.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
@@ -360,8 +360,16 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
     halves of the old attempt. Read More no longer uses either. Safe to delete along
     with the `/article/:id` route in `App.jsx`; kept for one release in case anything
     is referenced from them.
-  - **Bookmarks don't display** — `utils/bookmarks.js` saves correctly; the "Saved" panel
-    in `TabPager.js` is hardcoded empty and never calls `getBookmarks()`.
+  - ~~**Bookmarks don't display**~~ ✅ **DONE 2026-08-20** (see CHANGELOG). Owner's
+    design: saved articles are a browsable MODE, not a list — a "Saved" tile on the
+    Categories page switches every segment to bookmarks-only, same cards and swipe.
+    `savedMode` is a separate flag stripped from all API calls by `apiParams()` (never a
+    `category` sentinel), read via the new, deliberately tiny `FeedModeContext` — which is
+    also the plumbing the admin-controlled `readerShowsSummary` needs when that gets
+    built. Not persisted across restarts, by design. Fixed on the way: `SegmentPager` had
+    no empty state, so ANY zero-result feed showed a loading skeleton forever.
+    Known caveat, recorded: bookmarks are snapshots — an article edited or deleted in the
+    admin still shows its saved version. Expect this to be reported as a bug one day.
   - **Reorder Content is a mock** — hardcoded headlines, success toast, no API call.
     Decide: build it or delete the page.
   - **Admin wording reaches readers** — reword the `"...Upload"` defaults in

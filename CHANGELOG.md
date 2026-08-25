@@ -1,5 +1,67 @@
 # CHANGELOG
 
+## 2026-08-20 — Bookmarks display: saved articles as a browsable feed
+
+**Context:** the fourth of five Stage 2D audit items. `utils/bookmarks.js` had always
+saved correctly; the "Saved" panel in the profile sheet was hardcoded to "It's Empty
+Here" and never called `getBookmarks()`. Readers tapped a bookmark icon that appeared to
+work and saved into a void.
+
+**Shape (owner's design):** saved articles are not a list — they are a MODE. A "Saved"
+tile on the Categories page (next to "All", with a live count) switches the feed to
+bookmarks-only; every segment then shows just its saved items, with the same cards, the
+same vertical swipe, the same reading experience. Un-saving is the bookmark icon already
+on the card, so no separate remove UI was needed. The profile panel's Saved section now
+reports the count and points at the tile.
+
+**Architecture decisions worth keeping:**
+- **`savedMode` is its own flag, never a value inside `category`.** category is sent to
+  the API; a sentinel in there is exactly what emptied the feed when "__all__" leaked
+  into a request. Belt and braces: `useSegments` routes every server call through
+  `apiParams()`, which strips `saved`, so the flag cannot reach a request BY CONSTRUCTION
+  rather than by convention.
+- **Saved mode reads AsyncStorage directly and never the memory cache** — un-saving an
+  item must be visible on the next visit, and the source of truth is the device. No
+  cursor, no pagination, no preload: a bookmark list is small and complete by definition.
+- **`FeedModeContext` (new, deliberately tiny).** The chain is TabPager -> one of six
+  near-identical Screen passthroughs -> SegmentPager; threading one boolean would have
+  meant editing eight files, and the Screen files are F3 leftovers that should not grow
+  responsibilities. The context holds how the feed is being VIEWED and nothing else —
+  documented in the file as a warning against it becoming a state dump. It is also the
+  mechanism the deferred admin-controlled `readerShowsSummary` will need.
+- **Not persisted.** Reopening the app lands in normal content. Reading saved items is a
+  visit, not a state to get stuck in — unlike the category filter, which IS persisted,
+  because a category is an ongoing reading preference while Saved is an errand.
+- **Entering saved mode clears any category filter.** Saved is a SOURCE, not a narrowing:
+  combined, an empty feed would have two possible causes and no way to tell which.
+- **Four consistent exits:** pill ×, home, back (new rung 4b in the ladder), or picking
+  any category. The pill wears a fixed dark colour rather than a palette one, since Saved
+  is not a category.
+
+**Storage layer:** `savedAt` timestamp added on toggle so saved items order newest-first;
+pre-existing bookmarks lack it, fall back to 0 and sort last — no migration, a missing
+field just means an old bookmark. New: `getAllBookmarks()`, `getBookmarkCounts()`,
+`getBookmarkTotal()`. Bookmarks store a SNAPSHOT of the card at save time, so an article
+later edited or deleted in the admin still shows its old version when saved — correct for
+a bookmark, but recorded here because someone will eventually ask.
+
+**Pre-existing bug fixed on the way:** `SegmentPager` had NO empty state. The skeleton
+overlay only faded when `items.length > 0`, so any zero-result feed — a category filter
+with no matches in a segment, and every un-bookmarked segment in saved mode — showed a
+loading skeleton forever. The skeleton now fades when loading finishes regardless of
+count, and an empty feed renders a contextual message (nothing saved here / nothing in
+this category here / nothing here yet).
+
+**Also caught before shipping:** the first cut of the SegmentPager patch read
+`savedMode` in a useMemo above its own `const` declaration — a guaranteed
+ReferenceError on first render. Caught by re-reading the diff, not by the parser: Babel
+accepts it because it is a runtime temporal-dead-zone error, not a syntax error. Parse
+checks are necessary, not sufficient.
+
+**Verified on device:** tile count; per-segment saved feeds; empty-state message on
+un-bookmarked segments; un-save reflected on next visit; all four exits; restart lands in
+normal content.
+
 ## 2026-08-20 — Active-filter pill, and the home button actually clearing filters
 
 **Context:** the last item left over from the navigation audit. Clearing a filter was

@@ -9,6 +9,7 @@
 // Kept from the perf work: in-flight dedupe + freshness caching — and screen &
 // preloader now build IDENTICAL cache keys, so the residual double-fetch is gone.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getBookmarks } from "../utils/bookmarks";
 import { getSegments, getCategories, listContent } from "../api/v1";
 import { log, warn } from "../utils/logger";
 
@@ -25,10 +26,21 @@ function normalizeParams(input) {
   if (src.q && String(src.q).trim()) out.q = String(src.q).trim();
   if (src.category && src.category !== "ALL") out.category = String(src.category);
   if (src.limit) out.limit = Math.min(Math.max(1, Number(src.limit) || 20), 20);
+  // SAVED MODE is a LOCAL source, not a query. It is deliberately kept out of
+  // `category`: category is sent to the API, and a sentinel in there is exactly
+  // what emptied the feed when "__all__" leaked into a request. `saved` never
+  // reaches apiParams() below, so it cannot leak by construction.
+  if (src.saved) out.saved = true;
   return out;
 }
+
+/** The subset that may be sent to the server. Saved mode never queries. */
+const apiParams = ({ saved, ...rest }) => rest;
+
 const cacheKeyFor = (segmentKey, params) =>
-  `${segmentKey}|${params.q || ""}|${params.category || ""}|${params.limit || 20}`;
+  `${segmentKey}|${params.q || ""}|${params.category || ""}|${params.limit || 20}|${
+    params.saved ? "saved" : ""
+  }`;
 
 /* --------------------------- in-flight dedupe --------------------------- */
 const inFlight = new Map();
@@ -100,6 +112,9 @@ const isFresh = (entry, ttl = FRESH_MS) => !!(entry && entry.ts && Date.now() - 
  */
 export async function preloadSegment(segmentKey, rawParams = {}) {
   const params = normalizeParams(rawParams);
+  // Nothing to preload from the network in saved mode — the items are already
+  // on the device.
+  if (params.saved) return null;
   const cacheKey = cacheKeyFor(segmentKey, params);
   const cached = memoryCache.get(cacheKey);
   if (isFresh(cached)) {
@@ -111,7 +126,7 @@ export async function preloadSegment(segmentKey, rawParams = {}) {
     if (isFresh(again)) return again;
     try {
       const t0 = Date.now();
-      const res = await listContent(segmentKey, params);
+      const res = await listContent(segmentKey, apiParams(params));
       const entry = {
         items: res.items,
         nextCursor: res.nextCursor,
@@ -147,13 +162,25 @@ export function useSegments(segmentKey, rawParams = {}) {
     setLoading(true);
     setError(null);
     try {
+      // SAVED MODE: items come from device storage, not the API. No cursor, no
+      // pagination — a bookmark list is small and complete by definition — and
+      // no memoryCache write, because the source of truth is AsyncStorage and
+      // caching it would show stale items right after un-saving one.
+      if (params.saved) {
+        const saved = await getBookmarks(segmentKey);
+        setItems(saved);
+        setHasMore(false);
+        cursorRef.current = null;
+        log("useSegments", `Saved(local) -> ${segmentKey} (${saved.length})`);
+        return;
+      }
       // Shares the dedupe key with preloadSegment — see the contract note there.
       // The null check is a belt-and-braces guard: if a future edit breaks that
       // contract again, this fetches for itself instead of throwing.
-      let res = await dedupe(`preload|${cacheKey}`, () => listContent(segmentKey, params));
+      let res = await dedupe(`preload|${cacheKey}`, () => listContent(segmentKey, apiParams(params)));
       if (!res || !Array.isArray(res.items)) {
         warn("useSegments", "Deduped result had no items — refetching", segmentKey);
-        res = await listContent(segmentKey, params);
+        res = await listContent(segmentKey, apiParams(params));
       }
       setItems(res.items);
       setHasMore(res.hasMore);
@@ -179,11 +206,12 @@ export function useSegments(segmentKey, rawParams = {}) {
   }, [cacheKey, fetchFirstPage]);
 
   const loadMore = useCallback(async () => {
+    if (params.saved) return; // the local list is already complete
     if (busyRef.current || !hasMore || !cursorRef.current) return;
     busyRef.current = true;
     setLoading(true);
     try {
-      const res = await listContent(segmentKey, { ...params, cursor: cursorRef.current });
+      const res = await listContent(segmentKey, { ...apiParams(params), cursor: cursorRef.current });
       setItems((prev) => [...prev, ...res.items]);
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;
@@ -197,6 +225,16 @@ export function useSegments(segmentKey, rawParams = {}) {
   }, [segmentKey, params, hasMore]);
 
   useEffect(() => {
+    // Saved mode never reads the memory cache: un-saving an item must be
+    // visible immediately on the next visit.
+    if (params.saved) {
+      setItems([]);
+      setHasMore(false);
+      cursorRef.current = null;
+      setError(null);
+      fetchFirstPage();
+      return;
+    }
     const cached = memoryCache.get(cacheKey);
     if (cached) {
       setItems(cached.items);
