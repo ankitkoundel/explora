@@ -150,6 +150,21 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
     () => imgUris.map((u) => buildSizedUrl(u || FALLBACK_IMG, targetW, { ar })),
     [imgUris, targetW, ar]
   );
+
+  // MICRO-THUMB placeholders (ADR-010). The stored ~1-2KB rendition shows
+  // instantly — pixelated but recognisably the picture — and the full image
+  // fades in over it. Thumbs deliberately BYPASS buildSizedUrl: they are
+  // already tiny, and a CDN transform of a 1KB file is pure waste. Where no
+  // thumb exists (all pre-backfill content) every prop below resolves to
+  // exactly the old behaviour: no placeholder, transition 0.
+  const thumbUris = useMemo(() => {
+    const valid = (u) => (typeof u === "string" && /^https?:\/\//i.test(u.trim()) ? u.trim() : null);
+    if (isTop10) {
+      const arr = Array.isArray(item?.imagesThumb) ? item.imagesThumb : [];
+      return imgUris.map((_, i) => valid(arr[i]));
+    }
+    return [valid(item?.imageThumb)];
+  }, [item, isTop10, imgUris]);
   const handleImgError = (idx = 0) => {
     if (!errorLogged.current[idx]) {
       warn("ItemCard", "Image failed to load", imgUris[idx]);
@@ -222,7 +237,19 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
                     source={{ uri: uri || FALLBACK_IMG }}
                     style={styles.imageFill}
                     contentFit="cover"
-                    transition={0}
+                    placeholder={thumbUris[idx] ? { uri: thumbUris[idx] } : undefined}
+                    placeholderContentFit="cover"
+                    // 300ms eased cross-dissolve: under ~200ms a crossfade reads
+                    // as a CUT, not a fade (that mistake shipped first as 150).
+                    // On fast WiFi the full image can still land before the
+                    // fade has room to breathe — the transition only stretches
+                    // out on slow connections, which is exactly where it earns
+                    // its keep.
+                    transition={
+                      thumbUris[idx]
+                        ? { duration: 300, effect: "cross-dissolve", timing: "ease-in-out" }
+                        : 0
+                    }
                     cachePolicy="immutable"
                     priority="high"
                     allowDownscaling
@@ -251,7 +278,13 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
             source={{ uri: sizedUris[0] || FALLBACK_IMG }}
             style={styles.imageFill}
             contentFit="cover"
-            transition={0}
+            placeholder={thumbUris[0] ? { uri: thumbUris[0] } : undefined}
+            placeholderContentFit="cover"
+            transition={
+              thumbUris[0]
+                ? { duration: 300, effect: "cross-dissolve", timing: "ease-in-out" }
+                : 0
+            }
             cachePolicy="immutable"
             priority="high"
             allowDownscaling

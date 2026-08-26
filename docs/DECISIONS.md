@@ -93,6 +93,14 @@
   processes an image (admin form and bulk import inherit together); storage-vs-naming
   convention for the tiny URL is an open sub-decision; existing ~55 images need a one-off
   backfill, without which old content keeps current behaviour (no breakage, no preview).
+- **IMPLEMENTED 2026-08-26.** Sub-decision resolved as STORED FIELDS (Option A), not URL
+  convention — recoverability argument: an absent stored thumb costs nothing, a guessed
+  URL for a missing file taxes every render forever, mostly on 3G readers. Naming rule
+  lives once, in registry `thumbFields()` (`<imageField>Thumb`). Renditions: ~1/7.5
+  scale, WebP q40, under `<prefix>/thumbs/<same filename>`. Phone transition: 300ms
+  eased cross-dissolve — 150ms shipped first and read as a blink; under ~200ms a
+  crossfade is perceived as a cut. Backfill (`scripts/backfill-thumbs.js`) is
+  registry-driven and idempotent: 84 made, 0 errors, re-run reports 0 to make.
 
 ## ADR-011 (2026-08-26): perf dashboard — recorder banked now, UI deferred to launch prep
 - **Decision:** Stage 1 (collector + exporter) is built and committed; the dashboard UI,

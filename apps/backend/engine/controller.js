@@ -10,6 +10,7 @@ const {
   searchableFields,
   publicProjection,
   detailProjection,
+  thumbFields,
 } = require("./registry");
 const { getModel } = require("./modelFactory");
 const { processAndUpload, deleteByUrls } = require("./imageService");
@@ -50,6 +51,10 @@ function buildQuery(cfg, { q, category }) {
   }
   return query;
 }
+
+// Thumb field names from the registry's single naming source (ADR-010).
+const singleThumbName = (cfg) => thumbFields(cfg).find((t) => !t.array)?.name;
+const arrayThumbName = (cfg) => thumbFields(cfg).find((t) => t.array)?.name;
 
 const serialize = (doc) => {
   const { _id, __v, ...rest } = doc;
@@ -164,7 +169,9 @@ async function createItem(req, res) {
   if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
 
   if (req.file) {
-    out[cfg.image.field] = await processAndUpload(req.file.buffer, cfg.keyPrefix, cfg.image);
+    const { url, thumb } = await processAndUpload(req.file.buffer, cfg.keyPrefix, cfg.image);
+    out[cfg.image.field] = url;
+    out[singleThumbName(cfg)] = thumb;
   }
   applyFlags(cfg, out);
   const doc = await getModel(segment).create(out);
@@ -186,14 +193,18 @@ async function updateItem(req, res) {
   if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
   applyFlags(cfg, out);
 
-  let oldImage = null;
+  const oldUrls = [];
   if (req.file) {
-    oldImage = existing[cfg.image.field];
-    out[cfg.image.field] = await processAndUpload(req.file.buffer, cfg.keyPrefix, cfg.image);
+    const tf = singleThumbName(cfg);
+    if (existing[cfg.image.field]) oldUrls.push(existing[cfg.image.field]);
+    if (existing[tf]) oldUrls.push(existing[tf]);
+    const { url, thumb } = await processAndUpload(req.file.buffer, cfg.keyPrefix, cfg.image);
+    out[cfg.image.field] = url;
+    out[tf] = thumb;
   }
   Object.assign(existing, out);
   await existing.save();
-  if (oldImage) deleteByUrls([oldImage]); // fire-and-forget cleanup
+  if (oldUrls.length) deleteByUrls(oldUrls); // fire-and-forget cleanup
   return ok(res, serialize(existing.toObject()));
 }
 
@@ -202,6 +213,13 @@ function collectImageUrls(cfg, doc) {
   if (cfg.image && doc[cfg.image.field]) urls.push(doc[cfg.image.field]);
   if (cfg.imageArray && Array.isArray(doc[cfg.imageArray.field]))
     urls.push(...doc[cfg.imageArray.field].filter(Boolean));
+  // Thumbs die with their full images: deleting content must not strand
+  // orphan tiny files in S3.
+  for (const t of thumbFields(cfg)) {
+    const v = doc[t.name];
+    if (t.array && Array.isArray(v)) urls.push(...v.filter(Boolean));
+    else if (!t.array && v) urls.push(v);
+  }
   return urls;
 }
 
@@ -258,10 +276,14 @@ async function createArrayItem(req, res, cfg) {
   if (errors.length) return fail(res, 400, "VALIDATION", errors.join("; "));
 
   const urls = [];
+  const thumbs = [];
   for (const f of files) {
-    urls.push(await processAndUpload(f.buffer, cfg.keyPrefix, cfg.imageArray));
+    const { url, thumb } = await processAndUpload(f.buffer, cfg.keyPrefix, cfg.imageArray);
+    urls.push(url);
+    thumbs.push(thumb);
   }
   out[cfg.imageArray.field] = urls;
+  out[arrayThumbName(cfg)] = thumbs;
   const doc = await getModel(req.params.segment).create(out);
   return ok(res, serialize(doc.toObject()));
 }
@@ -279,16 +301,22 @@ async function updateArrayItem(req, res, cfg) {
 
   const count = cfg.imageArray.count;
   const files = filesByIndex(req, count);
+  const tf = arrayThumbName(cfg);
   const oldUrls = [];
   const arr = [...(existing[cfg.imageArray.field] || [])];
+  const thumbArr = [...(existing[tf] || [])];
   for (let i = 0; i < count; i++) {
     if (files[i]) {
       if (arr[i]) oldUrls.push(arr[i]);
-      arr[i] = await processAndUpload(files[i].buffer, cfg.keyPrefix, cfg.imageArray);
+      if (thumbArr[i]) oldUrls.push(thumbArr[i]);
+      const { url, thumb } = await processAndUpload(files[i].buffer, cfg.keyPrefix, cfg.imageArray);
+      arr[i] = url;
+      thumbArr[i] = thumb;
     }
   }
   Object.assign(existing, out);
   existing[cfg.imageArray.field] = arr;
+  existing[tf] = thumbArr;
   await existing.save();
   if (oldUrls.length) deleteByUrls(oldUrls);
   return ok(res, serialize(existing.toObject()));

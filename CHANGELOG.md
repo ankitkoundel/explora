@@ -1,5 +1,48 @@
 # CHANGELOG
 
+## 2026-08-26 — Micro-thumbnails shipped end to end (ADR-010, zero-loading Layer 4)
+
+**The owner's idea, implemented:** every image now has a ~1–2KB pixelated twin —
+recognisably the picture at roughly 20–30% clarity — that appears essentially instantly
+and cross-dissolves into the full version as it arrives. On weak connections the reader
+sees a low-res photo sharpening; on fast ones the phases compress and it simply feels
+seamless. All 86 images in the system are covered.
+
+**Storage decision (Option A of ADR-010):** thumb URLs are STORED FIELDS, not derived by
+URL convention. The registry's `thumbFields()` is the single naming source — any `image`
+field implies `<field>Thumb` (String), any `imageArray` implies `<field>Thumb`
+([String]) — consumed by the schema factory, both projections, both write paths, the
+delete path and the backfill. Deciding argument, same as strict top10: recoverability. A
+stored-but-absent thumb costs nothing at runtime; a guessed URL for a missing file would
+fire a doomed request on every render forever, billed mostly to the 3G readers this
+protects.
+
+**Pipeline:** `processAndUpload` and `processUrlAndUpload` now return `{ url, thumb }`
+(breaking change; both consumers updated in the same commit). Thumbs are ~1/7.5 scale at
+quality 40 — 480×270 heroes become 64×36 (~1KB), 720×1080 top10 portraits become 96×144
+(~2KB) — stored under `<prefix>/thumbs/<same filename>` so the pair is visibly a pair in
+the S3 console. Deletion collects thumb fields alongside image fields, so removing
+content can't strand orphan tiny files (verified live: both URLs died together).
+
+**Phone:** both ItemCard image paths (single hero and each top10 slide) pass the thumb as
+expo-image's placeholder with a 300ms eased cross-dissolve. First shipped at 150ms, which
+the owner correctly called out as a blink — under ~200ms a crossfade reads as a cut, not
+a fade. Thumbs deliberately bypass buildSizedUrl (a CDN transform of a 1KB file is pure
+waste). Where no thumb exists every prop resolves to exactly the old behaviour.
+
+**Backfill:** `scripts/backfill-thumbs.js`, registry-driven and idempotent, reads
+originals via S3 GetObject and produces thumbs with the identical pipeline functions, so
+a backfilled thumb is indistinguishable from a born-with-one. Dry run predicted 84; real
+run made 84 with 0 errors (27 news, 3 movie-minute, 2 read-bites, 2 believe,
+30 tell-me-why, 20 top10 slots); second dry run reported 0 to make, 86 already had one —
+idempotency demonstrated, not assumed.
+
+**Bandwidth honesty (ADR-009 budget holds):** thumbs ride in list responses as URLs
+(bytes); the tiny files themselves load with the same visibility rules as their full
+versions, just ~20× sooner. ~30KB per fully-browsed 20-item segment, spread across
+actual browsing, never front-loaded.
+
+
 ## 2026-08-26 — Perf dashboard Stage 1 banked; UI deferred to launch prep (ADR-011)
 
 **What's built:** `tools/perf-dashboard/` — a zero-dependency collector (plain node

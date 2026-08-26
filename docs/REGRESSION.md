@@ -92,6 +92,24 @@ that no longer exists.
       well under ~200ms on a warm cache (was 447–539ms before windowing; a
       return to that range means every card is mounting again)
 
+## Micro-thumbnails (ADR-010, added 2026-08-26)
+
+- [ ] Upload a new item with an image via admin: the API response for that item
+      carries BOTH `image` and `imageThumb`, the thumb URL containing
+      `/thumbs/` and sharing the full image's filename
+- [ ] Bulk import a fixture: imported rows carry `imageThumb` (top10 rows carry
+      an aligned `imagesThumb` array)
+- [ ] Cold image cache on the phone: cards show the pixelated thumb, then a
+      ~300ms cross-dissolve into the sharp version — a hard SWAP (blink) means
+      the transition regressed; a blank-then-pop means the placeholder is not
+      being passed
+- [ ] Top 10 specifically: each of the ten slides does the fade (the array path)
+- [ ] Delete an item with an image: BOTH its S3 files die — the full one and the
+      thumbs/ one (paste both URLs; both must 403/404 after deletion)
+- [ ] `node apps/backend/scripts/backfill-thumbs.js --dry` reports 0 to make on
+      a fully-thumbed database; a nonzero count means some write path stopped
+      generating thumbs
+
 ## Cleanup after running
 
 - [ ] Delete any test items created during the run so they don't reach readers

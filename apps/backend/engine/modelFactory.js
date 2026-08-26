@@ -11,7 +11,7 @@
 //  - derived boolean flags (e.g. hasFullArticle) for detailOnly fields, so a
 //    feed list can report that a long body exists without carrying it
 const mongoose = require("mongoose");
-const { REGISTRY, derivedFlags } = require("./registry");
+const { REGISTRY, derivedFlags, thumbFields } = require("./registry");
 
 function buildSchema(cfg) {
   const shape = {};
@@ -34,6 +34,14 @@ function buildSchema(cfg) {
   }
   if (cfg.imageArray) {
     shape[cfg.imageArray.field] = { type: [String], default: [] };
+  }
+
+  // Thumb fields (ADR-010): optional siblings of each image field holding the
+  // tiny-rendition URL(s). Never required and defaulted, so the ~55 documents
+  // that predate thumbs read as "no thumb yet" with zero migration — the app
+  // falls back to today's behaviour wherever a thumb is absent.
+  for (const t of thumbFields(cfg)) {
+    shape[t.name] = t.array ? { type: [String], default: [] } : { type: String, default: "" };
   }
 
   // Derived flags for detailOnly fields (registry `flag`). Default false so

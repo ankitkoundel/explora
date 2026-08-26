@@ -31,6 +31,17 @@
 //                 Set true per segment where restating the question or fact
 //                 genuinely helps; it then renders as a standfirst (muted
 //                 italic above a divider), not as body text.
+//   THUMBS (ADR-010, 2026-08-26) — every image field implies a derived sibling
+//                 `<field>Thumb` (image -> imageThumb: String; images ->
+//                 imagesThumb: [String]) holding the URL(s) of a ~1-2KB
+//                 pixelated rendition shown instantly while the full image
+//                 loads. STORED, not derived by URL convention, so existence is
+//                 explicit: an absent thumb costs nothing at runtime, while a
+//                 guessed URL for a missing file would fire a doomed request on
+//                 every render, forever, mostly billed to 3G readers. Optional
+//                 with safe defaults — existing documents read as "no thumb
+//                 yet" with no migration. thumbFields() below is the single
+//                 source of the naming rule.
 //   dedupeOn    — which field(s) make a row unique, used by bulk import to
 //                 skip rows that already exist. Added 2026-08-25 when bulk
 //                 upload moved onto the registry: this rule previously lived
@@ -199,6 +210,9 @@ function publicProjection(cfg) {
   names.push(...Object.keys(derivedFlags(cfg)));
   if (cfg.image) names.push(cfg.image.field);
   if (cfg.imageArray) names.push(cfg.imageArray.field);
+  // Thumbs ride in LIST responses on purpose: the preview must arrive with the
+  // feed, not be fetched after it — a few dozen bytes of URL per item.
+  names.push(...thumbFields(cfg).map((t) => t.name));
   names.push("category", "createdAt", "updatedAt");
   return names.join(" ");
 }
@@ -213,6 +227,7 @@ function detailProjection(cfg) {
   names.push(...Object.keys(derivedFlags(cfg)));
   if (cfg.image) names.push(cfg.image.field);
   if (cfg.imageArray) names.push(cfg.imageArray.field);
+  names.push(...thumbFields(cfg).map((t) => t.name));
   names.push("category", "createdAt", "updatedAt");
   return names.join(" ");
 }
@@ -244,6 +259,18 @@ function hasReadMore(cfg) {
 }
 
 /**
+ * Derived thumb fields for a segment (ADR-010): [{ name, array }]. The ONE
+ * place the `<imageField>Thumb` naming rule lives — schema, projections, write
+ * paths and the backfill all consume this instead of restating the convention.
+ */
+function thumbFields(cfg) {
+  const out = [];
+  if (cfg.image) out.push({ name: `${cfg.image.field}Thumb`, array: false });
+  if (cfg.imageArray) out.push({ name: `${cfg.imageArray.field}Thumb`, array: true });
+  return out;
+}
+
+/**
  * Which field(s) identify an existing row, for bulk import's duplicate skip.
  * Falls back to the first required field so a segment added without a
  * `dedupeOn` still gets duplicate protection rather than silently losing it.
@@ -266,6 +293,7 @@ module.exports = {
   detailProjection,
   derivedFlags,
   dedupeFields,
+  thumbFields,
   hasReadMore,
   readerShowsSummary,
 };

@@ -39,8 +39,21 @@ const slug = (str) =>
 
 /* ------------------------------ core pipeline ----------------------------- */
 /** Resize + convert to WebP. The single place those numbers are applied. */
-async function resizeToWebp(buffer, { width, height }) {
-  return sharp(buffer).resize(width, height, { fit: "cover" }).webp({ quality: 80 }).toBuffer();
+async function resizeToWebp(buffer, { width, height }, quality = 80) {
+  return sharp(buffer).resize(width, height, { fit: "cover" }).webp({ quality }).toBuffer();
+}
+
+/**
+ * Thumb dimensions (ADR-010): ~1/7.5 scale at quality 40 lands a 480x270 hero
+ * at 64x36 (~1KB) and a 720x1080 top10 portrait at 96x144 (~2KB) — small
+ * enough to arrive in tens of ms on weak 3G, real enough to be recognisably
+ * the picture rather than a colour wash.
+ */
+function thumbSizeOf({ width, height }) {
+  return {
+    width: Math.max(16, Math.round(width / 7.5)),
+    height: Math.max(16, Math.round(height / 7.5)),
+  };
 }
 
 /** Put an already-optimized buffer in S3 and return its public URL. */
@@ -53,10 +66,24 @@ async function putObject(Key, Body, ContentType = "image/webp") {
   return result.Location || `https://${S3_BUCKET}.s3.amazonaws.com/${Key}`;
 }
 
-/** Resize+convert a buffer and upload. Returns the public S3 URL. */
-async function processAndUpload(buffer, keyPrefix, { width, height }) {
-  const optimized = await resizeToWebp(buffer, { width, height });
-  return putObject(`${keyPrefix}/${uuidv4()}.webp`, optimized);
+/**
+ * Resize+convert a buffer and upload BOTH renditions (ADR-010).
+ * Returns { url, thumb }. The thumb shares the full image's filename under a
+ * thumbs/ subfolder, so the pair is visibly a pair in the S3 console. BREAKING
+ * CHANGE (2026-08-26): previously returned a bare URL string; the controller
+ * and bulk importer were updated in the same commit.
+ */
+async function processAndUpload(buffer, keyPrefix, size) {
+  const name = `${uuidv4()}.webp`;
+  const [optimized, tiny] = await Promise.all([
+    resizeToWebp(buffer, size, 80),
+    resizeToWebp(buffer, thumbSizeOf(size), 40),
+  ]);
+  const [url, thumb] = await Promise.all([
+    putObject(`${keyPrefix}/${name}`, optimized),
+    putObject(`${keyPrefix}/thumbs/${name}`, tiny),
+  ]);
+  return { url, thumb };
 }
 
 /* ------------------------------- remote source ---------------------------- */
@@ -116,11 +143,17 @@ async function fetchImageBuffer(url, { label = "" } = {}) {
  */
 async function processUrlAndUpload({ url, keyPrefix, size, nameHint = "", label = "" }) {
   const buffer = await fetchImageBuffer(url, { label });
-  const optimized = await resizeToWebp(buffer, size);
   const base = slug(nameHint);
-  const unique = uuidv4().slice(0, 8);
-  const Key = base ? `${keyPrefix}/${base}-${unique}.webp` : `${keyPrefix}/${uuidv4()}.webp`;
-  return putObject(Key, optimized);
+  const name = base ? `${base}-${uuidv4().slice(0, 8)}.webp` : `${uuidv4()}.webp`;
+  const [optimized, tiny] = await Promise.all([
+    resizeToWebp(buffer, size, 80),
+    resizeToWebp(buffer, thumbSizeOf(size), 40),
+  ]);
+  const [fullUrl, thumb] = await Promise.all([
+    putObject(`${keyPrefix}/${name}`, optimized),
+    putObject(`${keyPrefix}/thumbs/${name}`, tiny),
+  ]);
+  return { url: fullUrl, thumb };
 }
 
 /* --------------------------------- deletes -------------------------------- */
@@ -155,4 +188,4 @@ async function deleteByUrls(urls) {
   return { deleted };
 }
 
-module.exports = { processAndUpload, processUrlAndUpload, keyFromUrl, deleteByUrls };
+module.exports = { processAndUpload, processUrlAndUpload, resizeToWebp, thumbSizeOf, putObject, keyFromUrl, deleteByUrls };

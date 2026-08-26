@@ -17,7 +17,7 @@ const fs = require("fs");
 const path = require("path");
 const csv = require("csv-parser");
 
-const { REGISTRY, getSegment, dedupeFields } = require("./registry");
+const { REGISTRY, getSegment, dedupeFields, thumbFields } = require("./registry");
 const { getModel } = require("./modelFactory");
 const { pickBody, applyFlags } = require("./docBuilder");
 const { processUrlAndUpload } = require("./imageService");
@@ -213,7 +213,13 @@ function buildRow(cfg, row) {
     if (!url) {
       if (cfg.image.required) errors.push(`${cfg.image.field} is required`);
     } else {
-      imageJobs.push({ target: cfg.image.field, url, size: cfg.image, nameHint });
+      imageJobs.push({
+        target: cfg.image.field,
+        thumbTarget: thumbFields(cfg).find((t) => !t.array)?.name,
+        url,
+        size: cfg.image,
+        nameHint,
+      });
     }
   }
 
@@ -226,9 +232,11 @@ function buildRow(cfg, row) {
     } else if (filled !== count) {
       errors.push(`missing ${field}: ${missingPositions(urls)}`);
     } else {
+      const thumbTarget = thumbFields(cfg).find((t) => t.array)?.name;
       urls.forEach((url, i) => {
         imageJobs.push({
           target: field,
+          thumbTarget,
           slot: i,
           url,
           size: cfg.imageArray,
@@ -300,9 +308,9 @@ async function importFile({ segmentKey, filePath, originalName, uploadId, onProg
 
       // Images last: a row rejected above costs no bandwidth.
       for (const job of imageJobs) {
-        let url;
+        let result;
         try {
-          url = await processUrlAndUpload({
+          result = await processUrlAndUpload({
             url: job.url,
             keyPrefix: cfg.keyPrefix,
             size: job.size,
@@ -313,10 +321,16 @@ async function importFile({ segmentKey, filePath, originalName, uploadId, onProg
           const where = job.slot === undefined ? job.target : `${job.target} ${job.slot + 1}`;
           throw new Error(`${where}: ${e.message}`);
         }
-        if (job.slot === undefined) body[job.target] = url;
-        else {
+        if (job.slot === undefined) {
+          body[job.target] = result.url;
+          if (job.thumbTarget) body[job.thumbTarget] = result.thumb;
+        } else {
           body[job.target] = body[job.target] || [];
-          body[job.target][job.slot] = url;
+          body[job.target][job.slot] = result.url;
+          if (job.thumbTarget) {
+            body[job.thumbTarget] = body[job.thumbTarget] || [];
+            body[job.thumbTarget][job.slot] = result.thumb;
+          }
         }
       }
 
@@ -326,6 +340,8 @@ async function importFile({ segmentKey, filePath, originalName, uploadId, onProg
       if (buildErrors.length) throw new Error(buildErrors.join("; "));
       for (const job of imageJobs) {
         if (out[job.target] === undefined) out[job.target] = body[job.target];
+        if (job.thumbTarget && out[job.thumbTarget] === undefined)
+          out[job.thumbTarget] = body[job.thumbTarget];
       }
       applyFlags(cfg, out);
 
