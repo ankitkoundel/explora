@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## 2026-08-26 — Perf dashboard Stage 1 banked; UI deferred to launch prep (ADR-011)
+
+**What's built:** `tools/perf-dashboard/` — a zero-dependency collector (plain node
+http: /health, /probe, /ingest, one NDJSON file per session under git-ignored data/) and
+an in-app exporter (`src/utils/perfExport.js`) wired by one guarded call in App.js. The
+exporter needs no configuration: it derives the collector's address from API_BASE,
+health-checks it once in dev (1.5s timeout) and goes dormant if absent; in release builds
+it does nothing at all. Every session opens with a meta sample — platform, device, app
+version, and a measured connection speed from a timed 25KB probe — so historical runs can
+be compared with their network context attached.
+
+**Verified on device:** samples flowed phone → collector → `data/<session>.ndjson`
+(first session: OnePlus CPH2487, 277 KB/s, 19 batches), and the app behaves identically
+with the collector stopped — the zero-impact contract demonstrated, not assumed.
+
+**What's deferred, and why (ADR-011):** the dashboard UI, trend charts and deviation
+engine wait until launch prep. The terminal p50/p95 summaries solved the active problem
+(the windowing fix was diagnosed and verified with them alone); the UI earns its keep
+when release-build baselines across real connection types matter. The full deferred
+design lives in tools/perf-dashboard/README.md so any future session builds it without
+re-deriving tonight's thinking. Banking the recorder now is the point: history only
+exists from the day recording starts.
+
+**Also observed this session:** Layer 1's first hydration win in the wild —
+`data news disk 5ms`, twenty articles on screen from device storage before the network
+answered, on a filter-clear with a cold memory cache. Dev-bridge AsyncStorage had lost
+every previous race; the mechanism is confirmed real.
+
+
 ## 2026-08-26 — Perf instrumentation, and the windowed-rendering fix it pointed at
 
 **The instruments.** New `src/utils/perf.js` (same capped-buffer style as perfBus, which

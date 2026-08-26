@@ -5,6 +5,13 @@ import { ActivityIndicator, View } from "react-native";
 
 import TabPager from "./src/components/TabPager"; // your root UI
 import AppThemeProvider from "./src/theme/ThemeProvider";
+import { initPerfExport } from "./src/utils/perfExport";
+
+// Perf dashboard exporter (tools/perf-dashboard). Dev-only and self-disabling:
+// in release builds this call returns immediately; in dev it health-checks the
+// collector once and goes dormant if it is not running. See perfExport.js for
+// the full zero-impact contract.
+initPerfExport();
 
 export default function App() {
   // Preload icon fonts BEFORE rendering UI to avoid first-frame delay/jump

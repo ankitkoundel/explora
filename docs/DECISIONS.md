@@ -93,3 +93,17 @@
   processes an image (admin form and bulk import inherit together); storage-vs-naming
   convention for the tiny URL is an open sub-decision; existing ~55 images need a one-off
   backfill, without which old content keeps current behaviour (no breakage, no preview).
+
+## ADR-011 (2026-08-26): perf dashboard — recorder banked now, UI deferred to launch prep
+- **Decision:** Stage 1 (collector + exporter) is built and committed; the dashboard UI,
+  cross-run trends and deviation engine are deferred until launch preparation. Deferred
+  design recorded in tools/perf-dashboard/README.md.
+- **Why:** the terminal p50/p95 summaries had just diagnosed and verified the windowing
+  fix on their own, so the UI's immediate value had shrunk to convenience — while the
+  queue held reader-facing work (micro-thumbnails, Layer 3, offline state, registry
+  collapse). The recorder ships anyway because history only exists from the day
+  recording starts, and Stage 1 was already written.
+- **Zero-impact contract (owner requirement):** nothing in apps/ or packages/ imports
+  from tools/; the exporter is dev-only, auto-detecting, silent on failure; deleting the
+  folder must never require an app change. Enforced in code and tested by running the
+  app with the collector absent.
