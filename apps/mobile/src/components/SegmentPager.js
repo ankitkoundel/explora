@@ -3,7 +3,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated,
   Platform,
   RefreshControl,
   Image as RNImage,
@@ -75,7 +74,7 @@ export default function SegmentPager({
 
   // v1 contract (2B): plain params — the legacy wrapper object and the dead
   // viewability callback are gone (audit A5/A7).
-  const { items, loading, error, reload, loadMore } =
+  const { items, loading, settled, error, reload, loadMore } =
     useSegmentList(segmentKey, mergedBaseParams);
 
   const pagerRef = useRef(null);
@@ -83,24 +82,14 @@ export default function SegmentPager({
   const [localItems, setLocalItems] = useState([]);
   const [pagerKey, setPagerKey] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const overlayAnim = useRef(new Animated.Value(1)).current;
-
-// Fade the skeleton once loading finishes, EVEN IF THERE ARE NO ITEMS.
-// Previously this required items.length > 0, so an empty result left the
-// skeleton up forever — a filtered category with no content in this segment
-// looked like a permanent loading state, and every un-bookmarked segment would
-// have done the same in saved mode.
-useEffect(() => {
-  if (!loading) {
-    Animated.timing(overlayAnim, {
-      toValue: 0,
-      duration: 400,
-      useNativeDriver: true,
-    }).start();
-  } else {
-    overlayAnim.setValue(1);
-  }
-}, [loading, items]);
+  // The white overlay (overlayAnim) that lived here is GONE (2026-08-25). It
+  // was the loading indicator from before the skeleton worked: a full-screen
+  // white sheet shown whenever `loading` was true — for ANY reason. That
+  // included pull-to-refresh and every loadMore near the end of a segment, so
+  // readers got a white flash over content mid-scroll. It would also have
+  // painted over disk-hydrated content during the silent background refresh,
+  // defeating stale-while-revalidate entirely. The `settled` skeleton now owns
+  // the only genuinely-empty state; nothing may cover content that exists.
 
   const data = useMemo(
     () => (localItems.length ? localItems : items || []),
@@ -296,7 +285,10 @@ useEffect(() => {
     }
   }, [data, segmentKey, onConsumeFocus, loadMore]);
 
-  if (loading && !items) return <SkeletonList />;
+  // Was `loading && !items`, which never fired: items initialises to [] and an
+  // empty array is truthy, so this guard was dead from the day it was written.
+  // `settled` is the real question — has this segment+category answered yet.
+  if (!settled) return <SkeletonList />;
 
   const handleRefresh = async () => {
   console.log(
@@ -331,7 +323,11 @@ useEffect(() => {
   }
   };
 
-  const isEmpty = !loading && data.length === 0;
+  // `settled` is redundant with the early return above, and deliberately kept:
+  // this line is the one that painted "Nothing to show" over a segment that had
+  // not been asked for yet, and it should not depend on a guard 30 lines up
+  // staying where it is.
+  const isEmpty = settled && !loading && data.length === 0;
 
   if (isEmpty) {
     return (
@@ -415,13 +411,6 @@ useEffect(() => {
           </View>
         ))}
       </PagerView>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: "#fff", opacity: overlayAnim },
-        ]}
-      />
     </View>
   );
 }

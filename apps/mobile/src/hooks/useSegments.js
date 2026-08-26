@@ -8,6 +8,7 @@
 //  - category-by-id mismatch                          -> categories expose key = name
 // Kept from the perf work: in-flight dedupe + freshness caching — and screen &
 // preloader now build IDENTICAL cache keys, so the residual double-fetch is gone.
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getBookmarks } from "../utils/bookmarks";
 import { getSegments, getCategories, listContent } from "../api/v1";
@@ -134,6 +135,7 @@ export async function preloadSegment(segmentKey, rawParams = {}) {
         ts: Date.now(),
       };
       memoryCache.set(cacheKey, entry);
+      writeDisk(cacheKey, entry);
       log("useSegments", `Preloaded(v1) -> ${segmentKey} (${res.items.length}) in ${Date.now() - t0}ms`);
       return entry;
     } catch (e) {
@@ -143,18 +145,104 @@ export async function preloadSegment(segmentKey, rawParams = {}) {
   });
 }
 
+/* ------------------------------ disk cache ------------------------------ */
+// Stale-while-revalidate (Layer 1 of the zero-loading plan, ADR pending).
+// Memory cache dies with the process, so every cold start began from nothing —
+// that was the white page. Each first page is now also written to device
+// storage; a cold start hydrates from disk in one frame and the network swap
+// happens silently behind content that is already on screen.
+//
+// Rules that keep it honest:
+//  - the disk entry keeps its ORIGINAL ts, so isFresh() still says no and the
+//    background refetch still fires; hydration must never masquerade as fresh
+//  - saved mode never touches disk, same reason it never touched memoryCache:
+//    AsyncStorage bookmarks are the source of truth and a copy goes stale the
+//    moment an item is un-saved
+//  - capped at the 12 most recently used keys so category combinations cannot
+//    accumulate forever (a full entry is a few KB; the cap keeps the lot under
+//    ~100KB)
+//  - a corrupt or half-written entry reads as absent, never as a crash
+const DISK_PREFIX = "feedcache:v1:"; // bump v1 if the entry shape ever changes
+const DISK_MAX_KEYS = 12;
+
+async function readDisk(cacheKey) {
+  try {
+    const raw = await AsyncStorage.getItem(DISK_PREFIX + cacheKey);
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || !Array.isArray(entry.items)) return null;
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+function writeDisk(cacheKey, entry) {
+  // Fire-and-forget: a failed persist costs one future hydration, nothing else.
+  AsyncStorage.setItem(DISK_PREFIX + cacheKey, JSON.stringify(entry))
+    .then(pruneDisk)
+    .catch(() => {});
+}
+
+let pruneBusy = false;
+async function pruneDisk() {
+  if (pruneBusy) return;
+  pruneBusy = true;
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(DISK_PREFIX));
+    if (keys.length <= DISK_MAX_KEYS) return;
+    const pairs = await AsyncStorage.multiGet(keys);
+    const byAge = pairs
+      .map(([k, v]) => {
+        let ts = 0;
+        try { ts = JSON.parse(v)?.ts || 0; } catch {}
+        return { k, ts };
+      })
+      .sort((a, b) => b.ts - a.ts);
+    const drop = byAge.slice(DISK_MAX_KEYS).map((x) => x.k);
+    if (drop.length) await AsyncStorage.multiRemove(drop);
+  } catch {
+  } finally {
+    pruneBusy = false;
+  }
+}
+
 /* --------------------------------- hook --------------------------------- */
 export function useSegments(segmentKey, rawParams = {}) {
   const params = useMemo(() => normalizeParams(rawParams), [JSON.stringify(rawParams)]);
   const cacheKey = useMemo(() => cacheKeyFor(segmentKey, params), [segmentKey, params]);
 
-  const [items, setItems] = useState([]);
-  const [hasMore, setHasMore] = useState(true);
+  // MOUNT HYDRATION, synchronous. State that begins empty and fills in an
+  // effect always costs one painted frame of skeleton, even when the answer is
+  // already sitting in the memory cache — effects run AFTER paint. Reading the
+  // cache in the initializers puts warm content on the very first frame, which
+  // is what makes a swipe to a preloaded segment indistinguishable from one
+  // that was already open. Saved mode starts empty on purpose (bookmarks are
+  // re-read from the device every visit).
+  const mountEntryRef = useRef(undefined);
+  if (mountEntryRef.current === undefined) {
+    mountEntryRef.current = params.saved ? null : memoryCache.get(cacheKey) || null;
+  }
+  const [items, setItems] = useState(() => mountEntryRef.current?.items || []);
+  const [hasMore, setHasMore] = useState(() =>
+    mountEntryRef.current ? mountEntryRef.current.hasMore : true
+  );
   const [loading, setLoading] = useState(false);
+  // Has THIS cacheKey finished loading at least once?
+  //
+  // `loading` alone cannot answer that. The fetch starts inside an effect, which
+  // React runs after the first paint, so there is always at least one render
+  // where nothing has loaded AND nothing is loading. A consumer checking
+  // `!loading && items.length === 0` reads that frame as "this segment is
+  // empty" and paints the empty state before the request has even begun.
+  // Same class of bug as savedMode-vs-category: two distinct states inferred
+  // from one value. Keep them apart.
+  const [settled, setSettled] = useState(() => !!mountEntryRef.current);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const cursorRef = useRef(null);
+  const cursorRef = useRef(mountEntryRef.current?.nextCursor || null);
   const busyRef = useRef(false);
+  const networkKeyRef = useRef(null); // last cacheKey the NETWORK filled
 
   const fetchFirstPage = useCallback(async () => {
     if (busyRef.current) return;
@@ -185,12 +273,16 @@ export function useSegments(segmentKey, rawParams = {}) {
       setItems(res.items);
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;
-      memoryCache.set(cacheKey, { ...res, ts: Date.now() });
+      networkKeyRef.current = cacheKey; // a late disk read must not undo this
+      const entry = { items: res.items, nextCursor: res.nextCursor, hasMore: res.hasMore, ts: Date.now() };
+      memoryCache.set(cacheKey, entry);
+      writeDisk(cacheKey, entry);
     } catch (e) {
       setError(e);
       warn("useSegments", "Load failed", e?.message || e);
     } finally {
       setLoading(false);
+      setSettled(true);
       busyRef.current = false;
     }
   }, [cacheKey, segmentKey, params]);
@@ -232,6 +324,7 @@ export function useSegments(segmentKey, rawParams = {}) {
       setHasMore(false);
       cursorRef.current = null;
       setError(null);
+      setSettled(false);
       fetchFirstPage();
       return;
     }
@@ -240,17 +333,41 @@ export function useSegments(segmentKey, rawParams = {}) {
       setItems(cached.items);
       setHasMore(cached.hasMore);
       cursorRef.current = cached.nextCursor;
+      // Cached items are an answer, so this key is settled straight away and no
+      // skeleton appears. A stale-but-present cache still refreshes below; that
+      // refresh must not put a loading screen over content already on display.
+      setSettled(true);
     } else {
       setItems([]);
       setHasMore(true);
       cursorRef.current = null;
+      setSettled(false);
+      // Hydrate from disk IN PARALLEL with the network fetch below. Disk
+      // usually wins by hundreds of ms and puts last session's content on
+      // screen; when the network answers, it overwrites. The guard covers the
+      // rare inversion — a slow disk read landing after a fast response must
+      // not drag the screen back to stale data.
+      let cancelled = false;
+      readDisk(cacheKey).then((entry) => {
+        if (cancelled || !entry) return;
+        if (networkKeyRef.current === cacheKey) return; // network already won
+        setItems(entry.items);
+        setHasMore(entry.hasMore);
+        cursorRef.current = entry.nextCursor;
+        memoryCache.set(cacheKey, entry); // original ts: stale on purpose
+        setSettled(true);
+        log("useSegments", `Hydrated(disk) -> ${segmentKey} (${entry.items.length})`);
+      });
+      setError(null);
+      if (!isFresh(cached)) fetchFirstPage();
+      return () => { cancelled = true; };
     }
     setError(null);
     if (!isFresh(cached)) fetchFirstPage();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
 
-  return { items, hasMore, loading, refreshing, error, reload, loadMore };
+  return { items, hasMore, loading, settled, refreshing, error, reload, loadMore };
 }
 
 export default useSegments;

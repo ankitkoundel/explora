@@ -414,11 +414,13 @@ function TabPagerImpl() {
       // category deleted in the admin panel must not strand the reader on an
       // empty feed with no visible cause.
       const savedCat = await AsyncStorage.getItem(LAST_CATEGORY);
+      let restoredCat = null;
       if (savedCat) {
         // cats here are the real categories only — the "All" sentinel is added
         // below and must not validate a saved "__all__" back into existence.
         const stillExists = cats.some((c) => (c.key ?? c.id) === savedCat);
         if (stillExists) {
+          restoredCat = savedCat;
           setCategory(savedCat);
           log("NAV", "restored category filter", { category: savedCat });
         } else {
@@ -442,14 +444,28 @@ function TabPagerImpl() {
       setIndex(target);
       requestAnimationFrame(() => pagerRef.current?.setPage?.(target));
 
+      // BOOT WARM-UP (Layer 2 of the zero-loading plan). Previously only the two
+      // neighbours were preloaded, so any further swipe hit a cold segment. All
+      // visible segments now warm at boot: current + neighbours immediately,
+      // the rest 600ms later so they never compete with first paint. A full
+      // first page is a few KB compressed, so the whole sweep costs less than
+      // one hero image — see the bandwidth budget in docs/DECISIONS.md.
+      //
+      // The restored FILTER rides along. Preloads used to ignore it, which
+      // meant that with a filter active every preload warmed the unfiltered
+      // cache key while every screen asked for the filtered one — a 100% miss
+      // rate, silently, since the day the preloader was written.
       setTimeout(() => {
         const segIdx = target - 1;
-        if (segIdx >= 0 && segIdx < vis.length) {
-          const next = vis[segIdx + 1]?.key;
-          const prev = vis[segIdx - 1]?.key;
-          next && preloadSegment(next);
-          prev && preloadSegment(prev);
-        }
+        if (segIdx < 0 || segIdx >= vis.length) return;
+        const p = restoredCat ? { category: restoredCat } : {};
+        const near = [vis[segIdx]?.key, vis[segIdx + 1]?.key, vis[segIdx - 1]?.key].filter(Boolean);
+        near.forEach((k) => preloadSegment(k, p));
+        setTimeout(() => {
+          vis.forEach((s) => {
+            if (!near.includes(s.key)) preloadSegment(s.key, p);
+          });
+        }, 600);
       }, 0);
 
       bootDone.current = true;
@@ -495,15 +511,19 @@ function TabPagerImpl() {
     await computeVisible(segsAll, adminPos);
   }, [computeVisible, segsAll, adminPos]);
 
-  // preload neighbors
+  // Preload neighbours of wherever the reader settles — with the LIVE filter,
+  // so the warmed key is the one the screen will actually ask for. Because
+  // `category` is a dependency, changing the filter re-warms both neighbours
+  // for the new filter too.
   useEffect(() => {
     const segIdx = index - 1;
     if (segIdx < 0) return;
+    const p = category ? { category } : {};
     const next = segsVisible[segIdx + 1]?.key;
     const prev = segsVisible[segIdx - 1]?.key;
-    next && preloadSegment(next);
-    prev && preloadSegment(prev);
-  }, [index, segsVisible]);
+    next && preloadSegment(next, p);
+    prev && preloadSegment(prev, p);
+  }, [index, segsVisible, category]);
 
   // onPageScroll fires EVERY ANIMATION FRAME of a swipe — ~60x/second. Calling
   // preloadSegment on each one meant hundreds of normalize+hash+Map+log cycles
@@ -523,9 +543,9 @@ function TabPagerImpl() {
       const segKey = segsVisible[position]?.key; // neighbour = position + 1 page
       if (!segKey || lastPreloaded.current === segKey) return;
       lastPreloaded.current = segKey;
-      preloadSegment(segKey);
+      preloadSegment(segKey, category ? { category } : {});
     },
-    [segsVisible]
+    [segsVisible, category]
   );
 
   // HOME = first segment AND no filter. Home means "everything", so landing on

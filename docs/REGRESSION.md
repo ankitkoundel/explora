@@ -67,6 +67,25 @@ that no longer exists.
 - [ ] A label renamed in Segment Manager shows the new name on the phone
 - [ ] Category filter changes what the feed shows
 
+## Mobile: loading & smoothness (added 2026-08-25)
+
+- [ ] Cold start (second run onward): content visible in ~1s or less, straight from
+      disk, no skeleton, then silently refreshes
+- [ ] Airplane mode + kill + reopen: last session's content shows from disk; no
+      blank screen, no crash
+- [ ] Pull-to-refresh: content stays visible throughout — NO white sheet (the old
+      overlay is deleted; a white flash here is a regression)
+- [ ] Swipe deep enough to trigger loadMore: no white flash mid-scroll (same overlay)
+- [ ] One second after cold open, swipe across ALL segments including far ones: no
+      skeleton anywhere (boot warm-up)
+- [ ] With a category filter active, segment swipes stay instant after a beat
+      (preloads must pass the filter — a miss here means the filter param
+      regression returned)
+- [ ] Saved mode shows CURRENT bookmarks (never a disk/memory copy); un-save an
+      item, revisit, it is gone
+- [ ] Genuinely empty filtered category still shows its empty message — and only
+      after loading has actually settled
+
 ## Cleanup after running
 
 - [ ] Delete any test items created during the run so they don't reach readers
@@ -119,6 +138,14 @@ built halfway and never connected end to end. None was caused by 2D.
    renders only Processed / Success / Errors. A re-import therefore reads
    "Processed 2, Success 0, Errors 0", which is accurate and tells the admin
    nothing about why nothing imported.
+
+9. **A failed feed request looks identical to an empty segment.** `SegmentPager`
+   destructures `error` from the hook and never renders it, so a dead server or
+   no signal shows "No articles in this section yet. Pull down to refresh" —
+   exactly the wrong advice when the network is the problem. Pre-existing;
+   found 2026-08-25 during the loading-path work. With disk hydration this now
+   only bites users whose disk cache is also empty (first run offline), but it
+   still deserves a real offline state.
 
 8. **The admin API client gives up after 60 seconds.** `admin/src/api/client.js`
    sets `timeout: 60000`. A large import — roughly 40+ rows, each needing an

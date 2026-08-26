@@ -1,5 +1,60 @@
 # CHANGELOG
 
+## 2026-08-25 — Mobile: the zero-loading work (Layers 1–2), and three dead-code bugs it exposed
+
+**Context:** the reader saw "Nothing to show" flash before every segment loaded, then a
+white page, then content. Investigating that one symptom uncovered a chain of defects in
+the loading path, all invisible for the same reason — the path never actually ran — and
+led to a deliberate plan (docs/DECISIONS.md ADR-009) to make loading unobservable rather
+than better-decorated.
+
+**The original bug:** `loading` starts false and the fetch starts in an effect, which
+React runs after paint, so there was always one painted frame where nothing had loaded
+and nothing was loading. `isEmpty = !loading && items.length === 0` read that frame as
+"this segment is empty". Fixed with a `settled` flag — has THIS segment+category answered
+at least once — kept deliberately separate from `loading`, the same instinct as the
+savedMode/category separation.
+
+**What fixing it exposed, in order of discovery:**
+- The skeleton guard was dead code: `loading && !items`, where items is always an array.
+  The skeleton had never rendered once.
+- The skeleton itself was invisible: painted with `colors.skeletonBase`/`skeletonHi`,
+  neither of which existed in palette.js, so every block rendered transparent. Colours
+  added to both themes; the component rewritten from six list rows (wrong shape) to a
+  full-card placeholder mirroring ItemCard's geometry.
+- A full-screen WHITE OVERLAY in SegmentPager — the loading indicator from before the
+  skeleton — appeared whenever `loading` was true for ANY reason, including
+  pull-to-refresh and every loadMore near a segment's end. Readers got a white sheet over
+  content mid-scroll. Removed: nothing may cover content that exists.
+
+**Layer 1 — disk hydration (stale-while-revalidate).** Every first page is persisted to
+AsyncStorage (`feedcache:v1:*`, 12 most-recent keys, ~100KB cap). A cold start hydrates
+from disk in one frame and refreshes silently behind it; the disk entry keeps its
+original timestamp so hydration can never masquerade as fresh, and a guard stops a slow
+disk read from overwriting a faster network response. Saved mode never touches disk, for
+the same reason it never touched the memory cache. Airplane-mode cold start now shows the
+last session's content instead of a blank screen.
+
+**Layer 2 — boot warm-up + mount hydration.** All visible segments preload at boot
+(current + neighbours immediately, the rest after 600ms so nothing competes with first
+paint; the whole sweep is a few KB per segment, less than one hero image). And the hook
+now reads the memory cache synchronously in its state initializers — state that fills in
+an effect always costs one painted skeleton frame even when the answer is already cached,
+because effects run after paint.
+
+**A preloader bug found on the way:** every preload call ignored the active category
+filter, so with a filter restored at boot the preloader warmed the unfiltered cache keys
+while every screen asked for filtered ones — a silent 100% miss rate since the day the
+preloader was written. All three preload paths (boot, settle, mid-swipe) now pass the
+live filter.
+
+**Verified on device:** vertical scrolling "almost perfect and unrecognizable" (owner);
+horizontal improved, not yet perfect — instrumentation next (Phase 3 measurements) to
+determine whether the residue is data or image decode before tuning further. Layers 3
+(never blank on filter change) and 4 (micro-thumbnail image placeholders, ADR-010)
+remain queued.
+
+
 ## 2026-08-25 — Bulk Upload page: registry-derived column hints, duplicates shown
 
 **Context:** immediately after the bulk-upload backend migration, three problems in

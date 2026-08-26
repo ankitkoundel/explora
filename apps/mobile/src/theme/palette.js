@@ -23,6 +23,14 @@ const light = {
 
   // optional extras you might already be using
   card: "#FFFFFF",
+
+  // Loading placeholders. SkeletonList has always read these two; they were
+  // never defined, so every block rendered with backgroundColor: undefined —
+  // transparent on a white page. The component drew nothing for months and
+  // nobody noticed, because the guard that showed it was dead code
+  // (`loading && !items`, where items is always an array). Fixed 2026-08-25.
+  skeletonBase: "#E4E7EB",
+  skeletonHi: "#F1F3F5",
 };
 
 const dark = {
@@ -40,6 +48,9 @@ const dark = {
   iconMuted: "#9AA0A6",
 
   card: "#111827",
+
+  skeletonBase: "#1E2735",
+  skeletonHi: "#283242",
 };
 
 export const palette = { light, dark };

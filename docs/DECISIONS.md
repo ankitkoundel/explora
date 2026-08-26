@@ -61,3 +61,35 @@
 - **Consequence:** error messages must be worth reading. They name positions
   (`missing points: 4`), never a guessed column name, since `point4` and `points4` are
   both accepted headings.
+
+## ADR-009 (2026-08-25): loading is made unobservable, not better-decorated
+- **Decision:** the mobile app pursues zero perceived loading via four layers: (1)
+  stale-while-revalidate disk persistence of first pages; (2) boot warm-up of all visible
+  segments' JSON; (3) never blanking on a filter change (queued); (4) tiny real-image
+  placeholders (ADR-010, queued). Skeletons remain only for first-install and
+  empty-database states.
+- **Accepted trade-off (owner):** a cold-started reader briefly sees content up to a few
+  hours old before the silent refresh swaps it. Instant-but-briefly-stale beats
+  blank-but-fresh for a content app.
+- **Bandwidth budget (owner asked; must hold on basic 3G):** preloading covers TEXT only.
+  A first page is ~8–15KB raw, ~3–6KB compressed; all six segments cost 20–40KB — less
+  than one photograph. Images stay visibility-driven under the existing priority ladder:
+  current card, adjacent cards, current-segment warm batch, neighbour JSON, boot JSON
+  sweep, disk (free). Prefetching images for all segments at boot is explicitly
+  forbidden (~1.5MB+ would strangle 3G).
+- **Storage:** `feedcache:v1:*` in AsyncStorage, pruned to the 12 most-recent keys
+  (~100KB ceiling). Version prefix exists so an entry-shape change is a prefix bump, not
+  a migration.
+
+## ADR-010 (2026-08-25): image placeholders are micro-thumbnails, not blurhashes
+- **Decision:** each processed image will get a second, tiny real rendition (~64px wide
+  WebP, ~1–2KB) served as the expo-image placeholder, replaced by the full version.
+  Supersedes the earlier blurhash proposal.
+- **Why (owner's idea, adopted):** a 1–2KB real thumbnail arrives in tens of ms even on
+  weak 3G and is RECOGNISABLY the picture — pixelated, ~20–30% clarity — where a
+  30-byte hash decodes to an unrecognisable colour wash. The cost (a tiny request vs
+  none) is invisible next to the 300–500ms the full hero takes on the same connection.
+- **Scope when built:** imageService generates the tiny rendition wherever it already
+  processes an image (admin form and bulk import inherit together); storage-vs-naming
+  convention for the tiny URL is an open sub-decision; existing ~55 images need a one-off
+  backfill, without which old content keeps current behaviour (no breakage, no preview).
