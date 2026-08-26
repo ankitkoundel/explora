@@ -85,6 +85,12 @@ that no longer exists.
       item, revisit, it is gone
 - [ ] Genuinely empty filtered category still shows its empty message — and only
       after loading has actually settled
+- [ ] Swipe deeply and quickly through News (20 items): every page arrives
+      already filled — a blank page that pops in means the render window
+      regressed
+- [ ] Dev build: `[Perf] data <segment> memory-mount` for News/Tell Me Why stays
+      well under ~200ms on a warm cache (was 447–539ms before windowing; a
+      return to that range means every card is mounting again)
 
 ## Cleanup after running
 

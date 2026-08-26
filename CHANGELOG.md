@@ -1,5 +1,46 @@
 # CHANGELOG
 
+## 2026-08-26 — Perf instrumentation, and the windowed-rendering fix it pointed at
+
+**The instruments.** New `src/utils/perf.js` (same capped-buffer style as perfBus, which
+keeps answering "how do swipes feel" while this answers "where did content come from and
+how long did it take"). Three sample kinds — `ttfc` (cold start to first content),
+`data` per segment+filter tagged with source (memory-mount / memory / disk / network /
+saved), `fetch` (raw request durations) — wired into every content-arrival path in
+useSegments, with p50/p95 summaries printed every 20 samples in dev. Recording is always
+on and costs a few hundred small objects; printing is dev-only.
+
+**What the first session showed.** Data was never the problem: warm-cache mounts carried
+zero network wait, yet 20-item segments (news, tell-me-why) took 447–539ms to appear
+while 1–3-item segments took 11–46ms. The log showed why in plain sight: PagerView is not
+virtualized, so `data.map` mounted EVERY card — all 20, and each twice — before first
+interaction. Half a second of pure render on the main thread WAS the "better but not
+perfect" horizontal feel.
+
+**The fix: windowed rendering in SegmentPager.** Pages within offscreenLimit+1 of the
+current position render their ItemCard; the rest are empty shells of the right height
+that fill in as the reader approaches. One page per swipe + a 3–4 page window means a
+shell cannot reach the screen unfilled. Once rendered a card stays rendered, so
+back-swipes never regress and memory never exceeds the old render-everything behaviour;
+the rendered set resets when the data array is replaced.
+
+**Measured before → after, same device, warm cache:** news 447–533ms → 142–150ms;
+tell-me-why 483–539ms → 129–161ms; render wall per arrival ~40 card renders → 10 (the
+5-card window, twice — see below); swipe momentum dt unchanged at ~330–360ms; deep
+vertical swiping fills exactly one new card per page with no blanks. The heavy-segment
+mount penalty is gone.
+
+**Recorded, not chased:**
+- Every ItemCard still renders twice (two identical log waves ~100ms apart) — a
+  memoization gap, now costing 10 renders instead of 40. Worth a look with the profiler
+  in a future session.
+- `data/disk` never won a race in these dev sessions: AsyncStorage over the dev bridge is
+  slower than a 130ms same-WiFi API. Disk-hydration numbers are only meaningful from a
+  release build on a real connection — a measurement-protocol caveat for docs/PERF.md
+  when the dashboard lands.
+- ttfc (JS start → first content) baseline: ~1360–1391ms across sessions.
+
+
 ## 2026-08-25 — Mobile: the zero-loading work (Layers 1–2), and three dead-code bugs it exposed
 
 **Context:** the reader saw "Nothing to show" flash before every segment loaded, then a

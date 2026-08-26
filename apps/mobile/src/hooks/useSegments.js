@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getBookmarks } from "../utils/bookmarks";
 import { getSegments, getCategories, listContent } from "../api/v1";
 import { log, warn } from "../utils/logger";
+import { markDataReady, markFetch } from "../utils/perf";
 
 const FRESH_MS = 60 * 1000; // feed pages
 const META_FRESH_MS = 5 * 60 * 1000; // segments & categories
@@ -243,6 +244,16 @@ export function useSegments(segmentKey, rawParams = {}) {
   const cursorRef = useRef(mountEntryRef.current?.nextCursor || null);
   const busyRef = useRef(false);
   const networkKeyRef = useRef(null); // last cacheKey the NETWORK filled
+  // PERF: one `data` sample per key per hook instance — first source to settle
+  // a key wins, later arrivals for the same key (e.g. the silent refresh after
+  // a disk hydration) are the background machinery, not the reader's wait.
+  const perfKeyRef = useRef(null);
+  const perfT0Ref = useRef(Date.now());
+  const markOnce = (source) => {
+    if (perfKeyRef.current === cacheKey) return;
+    perfKeyRef.current = cacheKey;
+    markDataReady(segmentKey, source, Date.now() - perfT0Ref.current);
+  };
 
   const fetchFirstPage = useCallback(async () => {
     if (busyRef.current) return;
@@ -259,21 +270,25 @@ export function useSegments(segmentKey, rawParams = {}) {
         setItems(saved);
         setHasMore(false);
         cursorRef.current = null;
+        markOnce("saved");
         log("useSegments", `Saved(local) -> ${segmentKey} (${saved.length})`);
         return;
       }
       // Shares the dedupe key with preloadSegment — see the contract note there.
       // The null check is a belt-and-braces guard: if a future edit breaks that
       // contract again, this fetches for itself instead of throwing.
+      const fetchT0 = Date.now();
       let res = await dedupe(`preload|${cacheKey}`, () => listContent(segmentKey, apiParams(params)));
       if (!res || !Array.isArray(res.items)) {
         warn("useSegments", "Deduped result had no items — refetching", segmentKey);
         res = await listContent(segmentKey, apiParams(params));
       }
+      markFetch(segmentKey, Date.now() - fetchT0);
       setItems(res.items);
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;
       networkKeyRef.current = cacheKey; // a late disk read must not undo this
+      markOnce("network");
       const entry = { items: res.items, nextCursor: res.nextCursor, hasMore: res.hasMore, ts: Date.now() };
       memoryCache.set(cacheKey, entry);
       writeDisk(cacheKey, entry);
@@ -317,6 +332,12 @@ export function useSegments(segmentKey, rawParams = {}) {
   }, [segmentKey, params, hasMore]);
 
   useEffect(() => {
+    if (mountEntryRef.current) markOnce("memory-mount");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    perfT0Ref.current = Date.now();
     // Saved mode never reads the memory cache: un-saving an item must be
     // visible immediately on the next visit.
     if (params.saved) {
@@ -333,6 +354,7 @@ export function useSegments(segmentKey, rawParams = {}) {
       setItems(cached.items);
       setHasMore(cached.hasMore);
       cursorRef.current = cached.nextCursor;
+      markOnce("memory");
       // Cached items are an answer, so this key is settled straight away and no
       // skeleton appears. A stale-but-present cache still refreshes below; that
       // refresh must not put a loading screen over content already on display.
@@ -356,6 +378,7 @@ export function useSegments(segmentKey, rawParams = {}) {
         cursorRef.current = entry.nextCursor;
         memoryCache.set(cacheKey, entry); // original ts: stale on purpose
         setSettled(true);
+        markOnce("disk");
         log("useSegments", `Hydrated(disk) -> ${segmentKey} (${entry.items.length})`);
       });
       setError(null);
