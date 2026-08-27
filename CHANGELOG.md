@@ -1,5 +1,35 @@
 # CHANGELOG
 
+## 2026-08-26 — Diagonal-swipe mitigation: vertical drags now silence the horizontal pager
+
+**The symptom (owner):** a top-to-bottom swipe at certain angles sometimes flipped
+segments instead of scrolling cards. **The cause:** both pagers are native, and their
+arbitration is first-past-the-touch-slop with no angle test — and Android hands the
+touch stream to the horizontal PARENT first, so a diagonal drag can be claimed
+horizontally before the vertical child ever sees it (nested ViewPager2's known
+weakness).
+
+**The mitigation:** a perfBus-style module bus (`src/utils/gestureBus.js`, deliberately
+not a context — a context would re-render the tree on every drag). SegmentPager
+announces "vertical drag in progress" from its existing state callback; TabPager drops
+`scrollEnabled` for exactly that window, restoring it the instant the finger lifts. A
+safety valve releases the lock if a dragging pager unmounts, so the horizontal axis can
+never stay frozen.
+
+**Verification status, honestly:** mid-gesture steals are now impossible by
+construction, and nothing legitimate regressed (horizontal swipes, post-flick swipes,
+Categories page all normal). Whether the FIRST-TOUCH race — parent claiming before the
+child speaks — still bites is unconfirmed: the symptom was always intermittent and did
+not reproduce during testing. Recorded as REGRESSION watch-item 10 with the escalation
+path (an angle-aware recogniser on the horizontal pager) named, so a recurrence is a
+lookup, not an investigation.
+
+Also confirmed this session: the thumb fade appearing on horizontal entry but rarely
+vertically is the designed interlock, not a gap — vertical prefetch usually wins the
+race, and the thumb covers exactly the cases prefetch deliberately doesn't reach
+(segment entry, and any card on a connection slow enough that prefetch lags).
+
+
 ## 2026-08-26 — Micro-thumbnails shipped end to end (ADR-010, zero-loading Layer 4)
 
 **The owner's idea, implemented:** every image now has a ~1–2KB pixelated twin —

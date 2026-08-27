@@ -163,6 +163,16 @@ built halfway and never connected end to end. None was caused by 2D.
    "Processed 2, Success 0, Errors 0", which is accurate and tells the admin
    nothing about why nothing imported.
 
+10. **Diagonal-swipe steal — MITIGATED 2026-08-26, effectiveness unconfirmed.**
+   Vertical swipes at certain angles sometimes flipped segments (native
+   nested-pager arbitration: first-past-the-slop, parent sees touches first,
+   no angle test). Mitigation: gestureBus — vertical drags disable horizontal
+   scrolling for their duration, making mid-gesture steals impossible. The
+   FIRST-TOUCH race may remain; the symptom is intermittent and did not
+   reproduce during testing. IF IT RECURS: the recorded next step is an
+   angle-aware gesture recogniser on TabPager's horizontal pager — a
+   structural change, scoped deliberately, not a threshold to tune blind.
+
 9. **A failed feed request looks identical to an empty segment.** `SegmentPager`
    destructures `error` from the hook and never renders it, so a dead server or
    no signal shows "No articles in this section yet. Pull down to refresh" —

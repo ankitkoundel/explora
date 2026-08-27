@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import PagerView from "react-native-pager-view";
 import { fetchCategories, fetchSegments, preloadSegment } from "../hooks/useSegments";
+import { onVerticalDragging } from "../utils/gestureBus";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
@@ -325,6 +326,10 @@ function TabPagerImpl() {
   const [savedCount, setSavedCount] = useState(0);
 
   const pagerRef = useRef(null);
+  // Horizontal scrolling yields while a vertical drag is in progress (see
+  // gestureBus.js for the nested-pager arbitration problem this addresses).
+  const [horizontalEnabled, setHorizontalEnabled] = useState(true);
+  useEffect(() => onVerticalDragging((v) => setHorizontalEnabled(!v)), []);
   const bootDone = useRef(false); // gates persistence until restore has run
   const [index, setIndex] = useState(1);
 
@@ -676,6 +681,7 @@ function TabPagerImpl() {
         ref={pagerRef}
         style={{ flex: 1 }}
         initialPage={1}
+        scrollEnabled={horizontalEnabled}
         onPageSelected={(e) => setIndex(e.nativeEvent.position)}
         onPageScroll={handlePageScroll}
         orientation="horizontal"

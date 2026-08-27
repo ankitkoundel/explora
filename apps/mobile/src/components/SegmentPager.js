@@ -19,6 +19,7 @@ import useSegmentList from "../hooks/useSegments";
 import { useFeedMode } from "../context/FeedMode";
 import { log } from "../utils/logger";
 import { emitDt } from "../utils/perfBus";
+import { setVerticalDragging } from "../utils/gestureBus";
 import ItemCard from "./ItemCard";
 import SkeletonList from "./SkeletonList";
 
@@ -221,6 +222,11 @@ export default function SegmentPager({
     const state = e.nativeEvent.pageScrollState;
     if (state === lastState.current) return;
 
+    // Tell the horizontal pager to stand down while a finger is dragging
+    // vertically (and only then — settling means the finger is up, and the
+    // next touch is a new gesture that must be free to go either way).
+    setVerticalDragging(state === "dragging");
+
     if (state === "dragging") {
       t0.current = Date.now();
       log("SegPager", "beginDrag", { idx: index, ts: t0.current, offscreenLimit });
@@ -235,6 +241,10 @@ export default function SegmentPager({
     }
     lastState.current = state;
   };
+
+  // If this pager unmounts mid-drag (segment hidden, data replaced), release
+  // the horizontal lock — the axis must never stay frozen.
+  useEffect(() => () => setVerticalDragging(false), []);
 
   // focusItemId seek logic...
   const seekState = useRef({ target: null, tries: 0, lastLen: 0, done: false });
