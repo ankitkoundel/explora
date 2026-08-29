@@ -1,5 +1,47 @@
 # CHANGELOG
 
+## 2026-08-27 — Layer 3 shipped: a filter change is never a blank. Zero-loading plan COMPLETE.
+
+**Option B (ADR-012, owner decision):** when the category filter changes, the previous
+cards stay on screen — dimmed to 60% and touch-dead — until the new set lands. The dim
+is the signal; the touch-block is the load-bearing part: a reader can never act on
+content belonging to the filter they just left. On the warm path the swap is same-frame
+and the stale state never gets a frame to paint.
+
+**Three defects fixed on the way, each caught by verification rather than luck:**
+
+1. **The in-place version wasn't the real flow.** Keep-previous originally lived inside
+   the hook instance, which only works if the component survives the transition. The
+   actual flow — pick a filter on the Categories page while the target segment sits
+   beyond the horizontal pager's offscreen window — REMOUNTS the segment cold, with
+   nothing to keep. Caught by the slow-motion test (owner screenshot: 1.5s of skeleton).
+   Fix: a module-level lastShownPerSegment map (six entries, a few KB) so a cold
+   filtered mount shows what that segment last displayed, dimmed, instead of a
+   skeleton. The only skeleton left is a segment never viewed this session.
+2. **A late-response race, pre-existing.** Each first-page fetch closes over its key,
+   and nothing stopped an abandoned filter's slow response from overwriting the screen
+   after the reader had switched again — masked before Layer 3 because blank-and-refill
+   usually outran it. Every response now checks its key is still current; stale answers
+   are dropped. Pagination is likewise blocked while stale cards are displayed, so two
+   filters' content can never interleave.
+3. **Fast networks make this work unobservable** — working perfectly and not existing
+   look identical on office WiFi. Added SLOW_API_MS (env-gated, dev-only, loud warning
+   when active, zero code when unset): artificial API latency that stretches every
+   transition to legible speed on a physical device. Permanent dev tool; the perf
+   protocol's answer to "physical devices cannot throttle".
+
+**Deliberately NOT built, reasoning recorded:** preloading the filtered key from the
+Categories page at tap time. Traced through: landing on the segment changes the page
+index, which already fires the filtered neighbour-preload, and the landing segment's own
+fetch starts at mount — which the dim now covers. The refinement buys ~100ms of fetch
+head-start for real complexity. Withdrawn; do not resurrect without re-examining.
+
+**The zero-loading plan (ADR-009) is complete.** Layer 1 disk hydration, Layer 2 boot
+warm-up + mount hydration, Layer 3 never-blank filter changes, Layer 4 micro-thumbnails.
+The skeleton survives only for first-install, never-viewed-this-session, and
+empty-database states — which is where it was always supposed to live.
+
+
 ## 2026-08-26 — Diagonal-swipe mitigation: vertical drags now silence the horizontal pager
 
 **The symptom (owner):** a top-to-bottom swipe at certain angles sometimes flipped

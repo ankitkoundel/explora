@@ -75,7 +75,7 @@ export default function SegmentPager({
 
   // v1 contract (2B): plain params — the legacy wrapper object and the dead
   // viewability callback are gone (audit A5/A7).
-  const { items, loading, settled, error, reload, loadMore } =
+  const { items, loading, settled, stale, error, reload, loadMore } =
     useSegmentList(segmentKey, mergedBaseParams);
 
   const pagerRef = useRef(null);
@@ -314,7 +314,10 @@ export default function SegmentPager({
   // Was `loading && !items`, which never fired: items initialises to [] and an
   // empty array is truthy, so this guard was dead from the day it was written.
   // `settled` is the real question — has this segment+category answered yet.
-  if (!settled) return <SkeletonList />;
+  // Layer 3 refinement: skeleton ONLY when there is also nothing to show. A
+  // filter switch keeps the previous cards on screen (dimmed below), so an
+  // unsettled key with kept content must render the content, not a skeleton.
+  if (!settled && data.length === 0) return <SkeletonList />;
 
   const handleRefresh = async () => {
   console.log(
@@ -378,8 +381,18 @@ export default function SegmentPager({
   }
 
   return (
+    // Option B (owner decision 2026-08-26): while `stale` is true the previous
+    // filter's cards are visibly dimmed AND touch-dead — a reader can never
+    // act on content that belongs to the filter they just left. On the warm
+    // path the swap is same-frame and this state never gets a frame to paint.
     <View
-      style={{ flex: 1, paddingTop: TOP_SAFE_PAD, backgroundColor: "#fff" }}
+      pointerEvents={stale ? "none" : "auto"}
+      style={{
+        flex: 1,
+        paddingTop: TOP_SAFE_PAD,
+        backgroundColor: "#fff",
+        opacity: stale ? 0.6 : 1,
+      }}
     >
       <PagerView
         key={pagerKey}

@@ -115,3 +115,18 @@
   from tools/; the exporter is dev-only, auto-detecting, silent on failure; deleting the
   folder must never require an app change. Enforced in code and tested by running the
   app with the collector absent.
+
+## ADR-012 (2026-08-27): stale filter content is dimmed AND touch-blocked (Layer 3, option B)
+- **Decision:** during a filter change, the previous filter's cards remain visible at
+  60% opacity with pointer events disabled until the new set lands. Rejected: showing
+  them untouched (option A — a reader could tap/bookmark a card believing it belongs to
+  the new filter, a silent wrong action) and adding a spinner (option C — permanent
+  chrome for a usually-invisible window).
+- **Why:** the recoverability argument again — under B, acting on mislabeled content is
+  impossible rather than unlikely, and the warm path never even paints the dim.
+- **Survives remounts:** keep-previous is backed by a module-level last-shown-per-segment
+  map, because the real filter flow (Categories page -> jump) remounts the target
+  segment. A hook-instance-only version demonstrably failed the slow-motion test.
+- **Verification tooling:** SLOW_API_MS in backend .env stretches transitions to
+  observable speed on a physical device; the state must be verified with it, since fast
+  networks render this entire feature invisible.

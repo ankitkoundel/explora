@@ -208,6 +208,18 @@ async function pruneDisk() {
   }
 }
 
+/* ------------------------- last-shown per segment ------------------------- */
+// Layer 3 completion (2026-08-27). Keep-previous-on-filter-change originally
+// lived inside the hook instance — which works only if the component SURVIVES
+// the transition. The real flow often kills it: picking a filter on the
+// Categories page while the target segment sits beyond the horizontal pager's
+// offscreen window, so the segment REMOUNTS cold with the filtered key and has
+// nothing to keep. This module-level map remembers what each segment last
+// displayed (six entries, a few KB) so a cold filtered mount can show that,
+// dimmed and touch-dead per option B, instead of a skeleton. Saved mode never
+// participates, for the usual reason: bookmarks are re-read from the device.
+const lastShownPerSegment = new Map(); // segmentKey -> { key, entry }
+
 /* --------------------------------- hook --------------------------------- */
 export function useSegments(segmentKey, rawParams = {}) {
   const params = useMemo(() => normalizeParams(rawParams), [JSON.stringify(rawParams)]);
@@ -221,12 +233,22 @@ export function useSegments(segmentKey, rawParams = {}) {
   // that was already open. Saved mode starts empty on purpose (bookmarks are
   // re-read from the device every visit).
   const mountEntryRef = useRef(undefined);
+  const mountStaleRef = useRef(false);
   if (mountEntryRef.current === undefined) {
     mountEntryRef.current = params.saved ? null : memoryCache.get(cacheKey) || null;
+    // Cold filtered mount: fall back to whatever this segment last showed,
+    // marked stale — content-under-dim instead of a skeleton (option B).
+    if (!mountEntryRef.current && !params.saved) {
+      const last = lastShownPerSegment.get(segmentKey);
+      if (last && last.key !== cacheKey && last.entry?.items?.length) {
+        mountEntryRef.current = last.entry;
+        mountStaleRef.current = true;
+      }
+    }
   }
   const [items, setItems] = useState(() => mountEntryRef.current?.items || []);
   const [hasMore, setHasMore] = useState(() =>
-    mountEntryRef.current ? mountEntryRef.current.hasMore : true
+    mountEntryRef.current && !mountStaleRef.current ? mountEntryRef.current.hasMore : true
   );
   const [loading, setLoading] = useState(false);
   // Has THIS cacheKey finished loading at least once?
@@ -238,17 +260,31 @@ export function useSegments(segmentKey, rawParams = {}) {
   // empty" and paints the empty state before the request has even begun.
   // Same class of bug as savedMode-vs-category: two distinct states inferred
   // from one value. Keep them apart.
-  const [settled, setSettled] = useState(() => !!mountEntryRef.current);
+  const [settled, setSettled] = useState(() => !!mountEntryRef.current && !mountStaleRef.current);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const cursorRef = useRef(mountEntryRef.current?.nextCursor || null);
+  const cursorRef = useRef(mountStaleRef.current ? null : mountEntryRef.current?.nextCursor || null);
   const busyRef = useRef(false);
+  // LAYER 3 (ADR-009, option B — owner decision 2026-08-26): when the filter
+  // changes, the previous filter's cards STAY on screen, dimmed and
+  // touch-blocked, until the new set lands — a filter switch is never a blank.
+  // `stale` is true exactly while displayed items belong to a previous key.
+  const [stale, setStale] = useState(() => mountStaleRef.current);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // Live mirror of the current key, for the late-response guard below.
+  const cacheKeyRef = useRef(cacheKey);
+  cacheKeyRef.current = cacheKey;
   const networkKeyRef = useRef(null); // last cacheKey the NETWORK filled
   // PERF: one `data` sample per key per hook instance — first source to settle
   // a key wins, later arrivals for the same key (e.g. the silent refresh after
   // a disk hydration) are the background machinery, not the reader's wait.
   const perfKeyRef = useRef(null);
   const perfT0Ref = useRef(Date.now());
+  const rememberShown = (entry) => {
+    if (params.saved) return;
+    if (entry?.items?.length) lastShownPerSegment.set(segmentKey, { key: cacheKey, entry });
+  };
   const markOnce = (source) => {
     if (perfKeyRef.current === cacheKey) return;
     perfKeyRef.current = cacheKey;
@@ -270,6 +306,7 @@ export function useSegments(segmentKey, rawParams = {}) {
         setItems(saved);
         setHasMore(false);
         cursorRef.current = null;
+        setStale(false);
         markOnce("saved");
         log("useSegments", `Saved(local) -> ${segmentKey} (${saved.length})`);
         return;
@@ -284,14 +321,23 @@ export function useSegments(segmentKey, rawParams = {}) {
         res = await listContent(segmentKey, apiParams(params));
       }
       markFetch(segmentKey, Date.now() - fetchT0);
+      // LATE-RESPONSE GUARD: this closure belongs to ONE key. If the reader
+      // has switched filters while the request was in flight, applying its
+      // result would overwrite the newer filter's screen with abandoned data
+      // and mark the wrong key settled. Pre-existing race; masked before
+      // Layer 3 because the blank-and-refill usually outran it — keeping
+      // stale content on screen would have made the late writer visible.
+      if (cacheKeyRef.current !== cacheKey) return;
       setItems(res.items);
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;
       networkKeyRef.current = cacheKey; // a late disk read must not undo this
+      setStale(false);
       markOnce("network");
       const entry = { items: res.items, nextCursor: res.nextCursor, hasMore: res.hasMore, ts: Date.now() };
       memoryCache.set(cacheKey, entry);
       writeDisk(cacheKey, entry);
+      rememberShown(entry);
     } catch (e) {
       setError(e);
       warn("useSegments", "Load failed", e?.message || e);
@@ -314,6 +360,10 @@ export function useSegments(segmentKey, rawParams = {}) {
 
   const loadMore = useCallback(async () => {
     if (params.saved) return; // the local list is already complete
+    // While stale cards are displayed, page 2 of the NEW key under the OLD
+    // cards would interleave two filters' content. The window is sub-second;
+    // pagination resumes the moment fresh items land.
+    if (stale) return;
     if (busyRef.current || !hasMore || !cursorRef.current) return;
     busyRef.current = true;
     setLoading(true);
@@ -329,10 +379,13 @@ export function useSegments(segmentKey, rawParams = {}) {
       setLoading(false);
       busyRef.current = false;
     }
-  }, [segmentKey, params, hasMore]);
+  }, [segmentKey, params, hasMore, stale]);
 
   useEffect(() => {
-    if (mountEntryRef.current) markOnce("memory-mount");
+    if (mountEntryRef.current && !mountStaleRef.current) {
+      rememberShown(mountEntryRef.current);
+      markOnce("memory-mount");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -354,13 +407,19 @@ export function useSegments(segmentKey, rawParams = {}) {
       setItems(cached.items);
       setHasMore(cached.hasMore);
       cursorRef.current = cached.nextCursor;
+      setStale(false);
+      rememberShown(cached);
       markOnce("memory");
       // Cached items are an answer, so this key is settled straight away and no
       // skeleton appears. A stale-but-present cache still refreshes below; that
       // refresh must not put a loading screen over content already on display.
       setSettled(true);
     } else {
-      setItems([]);
+      // LAYER 3: if the previous key's cards are on screen, KEEP them (dimmed
+      // via `stale`) instead of blanking — the fetch below replaces them. A
+      // truly empty screen (first mount, no cache) keeps today's behaviour.
+      if (itemsRef.current.length) setStale(true);
+      else setItems([]);
       setHasMore(true);
       cursorRef.current = null;
       setSettled(false);
@@ -378,6 +437,8 @@ export function useSegments(segmentKey, rawParams = {}) {
         cursorRef.current = entry.nextCursor;
         memoryCache.set(cacheKey, entry); // original ts: stale on purpose
         setSettled(true);
+        setStale(false);
+        rememberShown(entry);
         markOnce("disk");
         log("useSegments", `Hydrated(disk) -> ${segmentKey} (${entry.items.length})`);
       });
@@ -390,7 +451,7 @@ export function useSegments(segmentKey, rawParams = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
 
-  return { items, hasMore, loading, settled, refreshing, error, reload, loadMore };
+  return { items, hasMore, loading, settled, stale, refreshing, error, reload, loadMore };
 }
 
 export default useSegments;

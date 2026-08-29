@@ -59,6 +59,17 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many login attempts. Try again in 15 minutes." },
 });
+// DEV TOOL: artificial API latency for testing slow-network behaviour on a
+// physical device (fast WiFi makes stale-content dims, thumb fades and
+// skeletons literally unobservable — working perfectly and not existing look
+// identical). Set SLOW_API_MS=1500 in .env, restart, observe; remove the line
+// to disable. Zero code runs when unset. Never set this in production.
+const SLOW_API_MS = Number(process.env.SLOW_API_MS || 0);
+if (SLOW_API_MS > 0) {
+  console.warn(`⚠️  SLOW_API_MS=${SLOW_API_MS} — every /api response is artificially delayed`);
+  app.use("/api", (_req, _res, next) => setTimeout(next, SLOW_API_MS));
+}
+
 app.use("/api", apiLimiter);
 app.use("/api/auth/login", loginLimiter);
 

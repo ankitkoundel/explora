@@ -92,6 +92,24 @@ that no longer exists.
       well under ~200ms on a warm cache (was 447–539ms before windowing; a
       return to that range means every card is mounting again)
 
+## Filter changes — Layer 3 (ADR-012, added 2026-08-27)
+
+Run these with SLOW_API_MS=1500 in apps/backend/.env (remove it afterwards) —
+on a fast network this entire feature is invisible, which is its success state
+but makes unthrottled verification meaningless.
+
+- [ ] Browse a segment, go to Categories, apply a filter: the segment shows its
+      PREVIOUS cards dimmed and touch-dead, then the filtered set — never a
+      skeleton (a skeleton here means the last-shown map regressed)
+- [ ] During the dim, taps do nothing (pointer events disabled)
+- [ ] Rapid-fire two or three filters inside the delay window: what lands
+      belongs to the LAST tap (late-response guard)
+- [ ] A filter with no content in that segment: dim, then the empty message
+- [ ] Clearing the filter via the pill's × behaves the same way
+- [ ] Saved mode never shows stale/dimmed content — bookmarks re-read fresh
+- [ ] The only remaining skeleton: a segment never viewed this session
+- [ ] SLOW_API_MS removed from .env afterwards; the startup warning is gone
+
 ## Micro-thumbnails (ADR-010, added 2026-08-26)
 
 - [ ] Upload a new item with an image via admin: the API response for that item
