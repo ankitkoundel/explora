@@ -53,9 +53,11 @@ module.exports = {
     IMAGE_TARGET_WIDTH: int(process.env.IMAGE_TARGET_WIDTH, 900),
   },
 
-  // 👇 Added to preload fonts properly
   plugins: [
     "expo-font",
-    "expo-asset"
+    "expo-asset",
+    // Required by SDK 57's expo-image (the tool asked for this addition but
+    // cannot write to a dynamic .js config itself).
+    "expo-image",
   ],
 };

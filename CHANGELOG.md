@@ -1,5 +1,55 @@
 # CHANGELOG
 
+## 2026-08-30 — SDK-57 migration, Move 2: the jump. Expo 53 → 57, RN 0.79 → 0.86, doctor 21/21
+
+One `expo install expo@^57.0.0`, one `--fix` alignment pass, two loose ends the tools
+named (babel-preset-expo stranded in devDependencies at 13 — fixed with an explicit
+`npm i -D babel-preset-expo@~57.0.0` after `expo install` claimed "up to date" while
+having accidentally double-listed it; and the expo-image plugin added by hand to
+app.config.js, which the tool cannot edit because it is dynamic). Doctor verdict:
+21/21. React 19.2.3, react-native-pager-view 6 → 8 (two majors), TypeScript 6.
+
+**What the jump exposed, found by on-device sweep:**
+1. `cachePolicy="immutable"` was NEVER a real expo-image value — v2 silently ignored
+   the unknown word (cards ran on the default policy all along), v3's stricter native
+   enum threw a console error on every card render. Now "memory-disk", which is the
+   behaviour "immutable" always intended; this is the first time it is actually in
+   force.
+2. Category tile images vanished — first the tapped tile, then (after moving tiles to
+   expo-image) every tile EXCEPT the active one. Root cause was the tile frame's
+   rounded-corner `overflow:"hidden"` child clipping, which misdraws on the new
+   architecture until a style change forces a redraw (the active border being exactly
+   such a change). Tiles now render via expo-image rounding their OWN corners; nothing
+   depends on parent clipping. The logo stays on core Image (static asset, no symptom)
+   with a move-it-if-it-blinks note.
+3. SearchScreen used two newly deprecated APIs: SafeAreaView (replaced by a plain View
+   — TOP_SAFE_PAD already padded past the status bar, as every other screen does) and
+   InteractionManager for input focus (replaced by a frame callback + the same platform
+   delay, timer cleaned up on close).
+
+**First honest disk win in dev:** `ttfc/disk 835ms` on the first SDK-57 boot — on SDK
+53 the dev bridge made AsyncStorage lose every hydration race, a recorded measurement
+caveat. The new architecture retires that caveat: Layer 1 now works in development the
+way it was designed to work in production.
+
+**Recorded, not fixed on this branch:**
+- Watch-item 10 RECURRED (diagonal swipe steal) — formally escalated per its recorded
+  path: angle-aware gesture layer on the horizontal pager, FIRST task after the merge.
+  Not mixed into the migration; a gesture rework inside an SDK jump gives every
+  regression two suspects.
+- Pre-existing: the bottom bar does not close the profile sheet — goHome/openSearch
+  never touch profileOpen, so their effects happen underneath the open sheet. Two-line
+  fix, queued after the merge.
+- Vertical swipes felt sticky on first run, improved after warm-up — likely engine
+  warm-up + cleared caches; re-judge at next session start, measure with the HUD if it
+  persists.
+- Expo Go on the Play Store currently serves SDK 54; the SDK-57 Expo Go came as a
+  direct APK from expo.dev — dev-workflow note.
+
+Remaining before merge: the FULL regression sweep (docs/REGRESSION.md top to bottom) on
+SDK 57, then a fresh perf session for before/after comparison against the SDK-53
+baselines.
+
 ## 2026-08-30 — SDK-57 migration, Move 1: five never-imported packages deleted (on SDK 53)
 
 Branch `sdk-57-upgrade`; `main` frozen at tag `pre-sdk57`. Reconnaissance against actual

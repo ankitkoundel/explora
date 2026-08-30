@@ -250,7 +250,12 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
                         ? { duration: 300, effect: "cross-dissolve", timing: "ease-in-out" }
                         : 0
                     }
-                    cachePolicy="immutable"
+                    // "memory-disk" (2026-08-30, SDK 57): the previous value "immutable" was
+                    // never a real cachePolicy — expo-image v2 silently ignored the unknown
+                    // word, v3's stricter native enum rejects it with a console error on
+                    // EVERY card render. "memory-disk" delivers the intended behaviour: our
+                    // image filenames are unique per upload, so aggressive caching is safe.
+                    cachePolicy="memory-disk"
                     priority="high"
                     allowDownscaling
                     onError={() => handleImgError(idx)}
@@ -285,7 +290,7 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
                 ? { duration: 300, effect: "cross-dissolve", timing: "ease-in-out" }
                 : 0
             }
-            cachePolicy="immutable"
+            cachePolicy="memory-disk" // see note on the top10 Image above
             priority="high"
             allowDownscaling
             onError={() => handleImgError(0)}

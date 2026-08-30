@@ -16,6 +16,15 @@ import {
   View,
 } from "react-native";
 import PagerView from "react-native-pager-view";
+// Category tiles render through expo-image (2026-08-30, SDK 57): the core RN
+// Image blanked a tile's remote picture the moment that tile re-rendered with
+// its selected styling — tap a category, its thumbnail vanished, one by one
+// (new-architecture recycling quirk in core Image). The article cards never
+// suffered because they were already on expo-image; the tiles now stand on
+// the same foundation. The logo above stays on core Image: it is a bundled
+// static asset on a different code path and showed no symptom — move it too
+// if it ever blinks.
+import { Image as ExpoImage } from "expo-image";
 import { fetchCategories, fetchSegments, preloadSegment } from "../hooks/useSegments";
 import { onVerticalDragging } from "../utils/gestureBus";
 import { FeedModeProvider } from "../context/FeedMode";
@@ -297,7 +306,12 @@ const CategoriesPage = memo(function CategoriesPage({
                 <Text style={styles.tileAllGlyph}>☰</Text>
               ) : (
                 !!c.image && (
-                  <Image source={{ uri: c.image }} style={styles.tileImg} resizeMode="cover" />
+                  <ExpoImage
+                    source={{ uri: c.image }}
+                    style={styles.tileImg}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
                 )
               )}
             </View>
@@ -933,11 +947,15 @@ const styles = StyleSheet.create({
     width: "100%",
     aspectRatio: 16 / 9,
     borderRadius: 10,
-    overflow: "hidden",
+    // overflow:"hidden" REMOVED (2026-08-30, SDK 57): rounded-corner child
+    // clipping misdraws on the new architecture — clipped images rendered
+    // invisible until a style change forced that frame to redraw, which is
+    // why only the ACTIVE tile (it gains a border) showed its picture. The
+    // image now rounds its own corners below; nothing depends on clipping.
     marginBottom: 6,
     backgroundColor: "#eee",
   },
-  tileImg: { width: "100%", height: "100%" },
+  tileImg: { width: "100%", height: "100%", borderRadius: 10 },
   tileTxt: { fontSize: 15, fontWeight: "600", textAlign: "center" },
 
   /* "All" reads as a control, not a category with a missing picture */

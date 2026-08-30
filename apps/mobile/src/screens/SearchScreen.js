@@ -4,10 +4,8 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
-  InteractionManager,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -205,13 +203,19 @@ export default function SearchScreen({
       centerChip(firstIdx);
     });
 
-    const task = InteractionManager.runAfterInteractions(() => {
-      setTimeout(() => {
+    // InteractionManager was deprecated in RN 0.86 (SDK 57). Its job here was
+    // only "wait until the open animation settles before focusing the input";
+    // a frame callback plus the same platform delay achieves that without the
+    // deprecated API. The timeout handle is cleared on close, so a fast
+    // open-then-close can never focus a dead input.
+    let focusTimer = null;
+    requestAnimationFrame(() => {
+      focusTimer = setTimeout(() => {
         inputRef.current?.focus?.();
-        log("SEARCH", "focus(IAI+timeout) fired");
+        log("SEARCH", "focus(raf+timeout) fired");
       }, Platform.OS === "android" ? 60 : 0);
     });
-    return () => task?.cancel?.();
+    return () => focusTimer && clearTimeout(focusTimer);
   }, [isOpen, initialQuery, firstIdx, centerChip]);
 
   useEffect(() => {
@@ -245,7 +249,10 @@ export default function SearchScreen({
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.overlay]} pointerEvents="auto">
-      <SafeAreaView style={[styles.container, { paddingTop: TOP_SAFE_PAD }]}>
+      {/* Plain View (2026-08-30, SDK 57): SafeAreaView is deprecated in RN
+          0.86, and it was redundant here anyway — TOP_SAFE_PAD already pads
+          past the status bar, the same approach every other screen uses. */}
+      <View style={[styles.container, { paddingTop: TOP_SAFE_PAD }]}>
         {/* Header */}
         <View style={styles.header}>
           <Pressable onPress={onClose} hitSlop={10} style={styles.backBtn}>
@@ -310,7 +317,7 @@ export default function SearchScreen({
             </View>
           ))}
         </PagerView>
-      </SafeAreaView>
+      </View>
     </View>
   );
 }
