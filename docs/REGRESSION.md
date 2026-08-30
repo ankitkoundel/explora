@@ -92,6 +92,18 @@ that no longer exists.
       well under ~200ms on a warm cache (was 447–539ms before windowing; a
       return to that range means every card is mounting again)
 
+## Offline state (REGRESSION 9 fix, added 2026-08-29)
+
+- [ ] Airplane mode + a never-visited filter key: "Can't connect" with Try
+      again — NOT "No articles in this section" (the two empties must never
+      swap costumes)
+- [ ] Try again while offline fails honestly; after reconnecting it loads
+- [ ] Airplane mode + already-viewed segments: disk content shows with NO
+      error banner or interruption
+- [ ] A genuinely empty filter (online) keeps its ordinary message, no retry
+      button
+- [ ] Saved mode offline: bookmarks render normally
+
 ## Filter changes — Layer 3 (ADR-012, added 2026-08-27)
 
 Run these with SLOW_API_MS=1500 in apps/backend/.env (remove it afterwards) —
@@ -191,7 +203,10 @@ built halfway and never connected end to end. None was caused by 2D.
    angle-aware gesture recogniser on TabPager's horizontal pager — a
    structural change, scoped deliberately, not a threshold to tune blind.
 
-9. **A failed feed request looks identical to an empty segment.** `SegmentPager`
+9. **~~A failed feed request looks identical to an empty segment~~ — RESOLVED
+   2026-08-29.** The empty-but-errored state now renders "Can't connect" with a
+   retry; failed background refreshes over visible content stay silent; saved
+   mode excluded. Checks live in the mobile section below. `SegmentPager`
    destructures `error` from the hook and never renders it, so a dead server or
    no signal shows "No articles in this section yet. Pull down to refresh" —
    exactly the wrong advice when the network is the problem. Pre-existing;

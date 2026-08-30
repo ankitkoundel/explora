@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 2026-08-29 — Offline state: a dead network stops masquerading as an empty segment
+
+REGRESSION gap 9, resolved. `error` had been exposed by the hook since the loading-path
+work and rendered by nothing, so an unreachable server produced "No articles in this
+section yet. Pull down to refresh" — precisely the wrong advice when the network is the
+problem. An empty screen EXPLAINED BY A FAILURE now says "Can't connect" with a working
+Try again button (disabled + "Trying…" while a retry is in flight).
+
+Three boundaries, deliberate: content-on-screen with a failed background refresh stays
+SILENT — a reader is never interrupted over machinery, and disk hydration means this is
+most offline moments; saved mode is excluded — bookmarks are local, so a network error
+there is a different bug that must stay visible as one; and the copy admits both
+dead-WiFi and dead-server, because from the phone they are indistinguishable and the
+honest claim is "couldn't reach", not a diagnosis.
+
+Verified on device, five for five: airplane-mode cold key shows the offline screen;
+retry fails honestly offline and succeeds after reconnecting; already-viewed segments
+serve disk content offline with zero interruption; a genuinely empty filter keeps its
+ordinary message with no retry button (the two empties never swap costumes); saved mode
+works offline untouched.
+
+
 ## 2026-08-27 — Layer 3 shipped: a filter change is never a blank. Zero-loading plan COMPLETE.
 
 **Option B (ADR-012, owner decision):** when the category filter changes, the previous

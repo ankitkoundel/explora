@@ -10,6 +10,7 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TouchableOpacity,
   useWindowDimensions,
   View
 } from "react-native";
@@ -358,6 +359,36 @@ export default function SegmentPager({
   // staying where it is.
   const isEmpty = settled && !loading && data.length === 0;
 
+  // OFFLINE STATE (REGRESSION 9, fixed 2026-08-29). An empty screen EXPLAINED
+  // BY A FAILURE must not claim the section is empty — "pull down to refresh"
+  // is exactly the wrong advice when the network is the problem. Three
+  // deliberate boundaries: content-on-screen with a failed background refresh
+  // stays silent (never interrupt a reader over machinery); saved mode is
+  // excluded (bookmarks are local — a network error there is another bug and
+  // must stay visible as one); the copy admits both dead-WiFi and dead-server,
+  // because from the phone they are indistinguishable and the honest claim is
+  // "couldn't reach", not a diagnosis.
+  if (isEmpty && error && !savedMode) {
+    return (
+      <View style={styles.emptyRoot}>
+        <MaterialCommunityIcons name="wifi-off" size={44} color="#c7c7c7" />
+        <Text style={styles.emptyTitle}>Can't connect</Text>
+        <Text style={styles.emptySub}>
+          We couldn't reach the server. Check your connection and try again.
+        </Text>
+        <TouchableOpacity
+          style={[styles.retryBtn, loading && { opacity: 0.5 }]}
+          disabled={loading}
+          onPress={reload}
+          accessibilityRole="button"
+          accessibilityLabel="Retry loading content"
+        >
+          <Text style={styles.retryText}>{loading ? "Trying…" : "Try again"}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   if (isEmpty) {
     return (
       <View style={styles.emptyRoot}>
@@ -473,5 +504,13 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: 17, fontWeight: "700", color: "#111", marginTop: 4 },
   emptySub: { fontSize: 14, lineHeight: 21, color: "#6B7280", textAlign: "center" },
+  retryBtn: {
+    marginTop: 20,
+    paddingVertical: 10,
+    paddingHorizontal: 28,
+    borderRadius: 22,
+    backgroundColor: "#111827",
+  },
+  retryText: { color: "#fff", fontSize: 15, fontWeight: "600" },
 
 });
