@@ -166,5 +166,5 @@ duplicate at `POST /api/content/top10` that had no callers. Use `/api/v1/*`.
 
 ## Known drift
 
-`POST /api/auth/login` is the live route and is documented above. PLAN.md §5
-specifies `/api/v1/auth/login`. One of the two needs correcting — decision pending.
+`POST /api/auth/login` is the live route, documented above, and DECIDED
+(2026-08-30): it stays outside `/api/v1`. PLAN §5 has been corrected to match.

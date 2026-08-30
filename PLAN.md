@@ -219,7 +219,7 @@ GET /health                              → { ok: true } (for load balancers)
 
 ### Admin endpoints — require auth (Bearer JWT)
 ```
-POST   /api/v1/auth/login                → { token }
+POST   /api/auth/login                   → { token }   (decided 2026-08-30: stays OUTSIDE /api/v1 — see below)
 POST   /api/v1/admin/content/:segment            (multipart) create
 PUT    /api/v1/admin/content/:segment/:id        (multipart) update
 DELETE /api/v1/admin/content/:segment/:id
@@ -391,7 +391,13 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
     Decide: build it or delete the page.
   - **Admin wording reaches readers** — reword the `"...Upload"` defaults in
     `models/SegmentControl.js`.
-  - **Login path drift** — `/api/auth/login` (live) vs `/api/v1/auth/login` (PLAN §5).
+  - **~~Login path drift~~ — DECIDED 2026-08-30: `/api/auth/login` stays.** This
+    document originally specified `/api/v1/auth/login` as part of the everything-to-v1
+    vision; the route was never moved and the owner declined to move it — the admin
+    login is personal-use, and renaming the app's most security-sensitive path (rate
+    limiter attached, sole door to the admin) to improve a label nobody sees is the
+    ADR-007 argument again. §5 above now shows the real path. Revisit only if a public
+    API or second client ever appears.
     Decide, then correct whichever document is wrong.
 - ~~**Navigation audit**~~ ✅ **DONE 2026-08-19** (see CHANGELOG). Back button now walks a
   ladder and exits only from the first segment; segment and filter persist across restarts

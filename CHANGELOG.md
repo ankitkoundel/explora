@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-08-30 — Login-path drift resolved: `/api/auth/login` stays
+
+Open since 2026-08-19: docs/API.md documented `/api/auth/login` (the live route, the
+rate-limited one, the one the admin calls) while PLAN §5 specified `/api/v1/auth/login`
+(the everything-to-v1 intention, never built). Decided: reality wins. The admin login is
+personal-use (owner), and renaming the app's most security-sensitive path to improve a
+label nobody sees is the ADR-007 argument again — a URL is a label, and you don't churn
+a rate-limited sole-door route for one. PLAN §5 corrected; API.md's pending-decision
+note replaced; REGRESSION gap 5 struck through. Zero code changed. Revisit only if a
+public API or a second client ever appears.
+
+
 ## 2026-08-30 — Indexes completed: the filtered-feed tiebreaker and the duplicate check
 
 An honest correction first: the feed's core indexes have existed since Stage 2A —

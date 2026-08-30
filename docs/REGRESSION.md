@@ -190,9 +190,10 @@ built halfway and never connected end to end. None was caused by 2D.
    segment has no saved label. A label set in Segment Manager overrides them,
    but the defaults themselves should be reworded.
 
-5. **Login path drift.** `docs/API.md` documents `POST /api/auth/login`; PLAN.md
-   §5 specifies `/api/v1/auth/login`. The live route is the former. Needs a
-   decision, then one of the two documents corrected.
+5. **~~Login path drift~~ — RESOLVED 2026-08-30.** `/api/auth/login` stays; PLAN
+   §5 corrected to match reality. Owner: the admin login is personal-use, not
+   worth renaming a security-sensitive path over. Revisit only if a public API
+   or second client appears.
 
 6. **~~Bulk Upload's "Expected columns" hint is wrong~~ — RESOLVED 2026-08-25.** Found
    and fixed the same day. `admin/src/pages/BulkUpload.jsx` builds that line from a
