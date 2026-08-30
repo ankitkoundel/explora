@@ -19,6 +19,21 @@ const { processAndUpload, deleteByUrls } = require("./imageService");
 // is unchanged.
 const { pickBody, applyFlags } = require("./docBuilder");
 
+/* ------------------------------ http cache ----------------------------- */
+/**
+ * Cache policy for public reads (2026-08-30). Express already ETags every JSON
+ * response; this header is the missing half — the PERMISSION for phones (and
+ * any future CDN) to reuse an answer briefly and to revalidate cheaply instead
+ * of re-downloading. `maxAge` seconds of free reuse, then `swr` seconds where
+ * the cached copy may be shown while a background revalidation runs — the HTTP
+ * layer's own stale-while-revalidate, mirroring the app's ADR-009 behaviour.
+ * Admin and auth'd routes get no header and stay uncacheable, as they must.
+ */
+const cachePublic = (maxAge, swr) => (_req, res, next) => {
+  res.set("Cache-Control", `public, max-age=${maxAge}, stale-while-revalidate=${swr}`);
+  next();
+};
+
 /* ------------------------------ envelope ------------------------------ */
 const ok = (res, data, meta) =>
   res.json(meta ? { ok: true, data, meta } : { ok: true, data });
@@ -363,7 +378,7 @@ async function adminStats(_req, res) {
 }
 
 module.exports = {
-  ok, fail,
+  ok, fail, cachePublic,
   listPublic, getOne,
   listAdmin, adminGetOne, createItem, updateItem, deleteItem, bulkDelete, adminStats,
 };

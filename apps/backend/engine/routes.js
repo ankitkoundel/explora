@@ -10,8 +10,14 @@ const { SEGMENT_KEYS, REGISTRY } = require("./registry");
 /* ------------------------------- public -------------------------------- */
 const publicRouter = express.Router();
 
+// Cache policy (2026-08-30), declared per route below via ctrl.cachePublic:
+// feed lists reuse for 30s (inside the app's own 60s memory-fresh window, so
+// the wire never lags the app's own idea of fresh), single articles for 120s
+// (bodies change far more rarely than feed ordering), segments/categories for
+// 60s. Tunable one-liners; admin routes below carry NO cache header ever.
+
 // Enabled segments, ordered — same data as legacy /api/segment/list, v1 envelope.
-publicRouter.get("/segments", async (_req, res) => {
+publicRouter.get("/segments", ctrl.cachePublic(60, 120), async (_req, res) => {
   const SegmentControl = mongoose.model("SegmentControl");
   const rows = await SegmentControl.find({ enabled: true }).sort({ position: 1 }); // documents (not lean) so the effectiveLabel virtual works
   const data = rows.map((s) => ({
@@ -23,7 +29,7 @@ publicRouter.get("/segments", async (_req, res) => {
 });
 
 // Ordered categories — same data as legacy /api/category/all, v1 envelope.
-publicRouter.get("/categories", async (_req, res) => {
+publicRouter.get("/categories", ctrl.cachePublic(60, 120), async (_req, res) => {
   const Category = mongoose.model("Category");
   const rows = await Category.find({}).lean();
   const data = rows.map((c, i) => ({
@@ -35,8 +41,8 @@ publicRouter.get("/categories", async (_req, res) => {
   return ctrl.ok(res, data);
 });
 
-publicRouter.get("/content/:segment", ctrl.listPublic);
-publicRouter.get("/content/:segment/:id", ctrl.getOne);
+publicRouter.get("/content/:segment", ctrl.cachePublic(30, 60), ctrl.listPublic);
+publicRouter.get("/content/:segment/:id", ctrl.cachePublic(120, 240), ctrl.getOne);
 
 /* -------------------------------- admin -------------------------------- */
 // upload.any() accepts both the single "image" field and top10's image0..image9;

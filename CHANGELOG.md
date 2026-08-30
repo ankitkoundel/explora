@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 2026-08-30 — Cache headers on public reads. Phase 3 is complete.
+
+Express has ETagged every JSON response all along — the fingerprint half of HTTP
+caching existed unused, because no header ever granted PERMISSION to reuse an answer.
+`ctrl.cachePublic(maxAge, swr)` now grants it, declared per route: feed lists reuse for
+30s (deliberately inside the app's own 60s memory-fresh window, so the wire never lags
+the app's idea of fresh), single articles for 120s (bodies change far more rarely than
+feed ordering), segments/categories for 60s — each with a stale-while-revalidate
+window, the HTTP layer's mirror of ADR-009. Verified in the browser: the header on the
+list endpoint, the ETag beside it, and revalidations transferring almost nothing.
+
+Admin and authenticated routes carry NO cache header, deliberately and forever: the
+admin must always see the truth immediately after an edit.
+
+For one reader this is invisible; at the concurrent audience the project is built for,
+it is the server doing each piece of work once instead of thousands of times — and it
+is what makes a CDN a drop-in later rather than a redesign.
+
+**With this, Phase 3 is complete.** Indexes (with their reconcile/drift script), the
+shared-registry collapse, the login-path decision, and cache headers — everything the
+phase held. What remains in the project is launch preparation: the perf dashboard UI
+(ADR-011, design on file), release-build measurement runs, and watch-item 10 if the
+diagonal swipe ever recurs.
+
+
 ## 2026-08-30 — Login-path drift resolved: `/api/auth/login` stays
 
 Open since 2026-08-19: docs/API.md documented `/api/auth/login` (the live route, the

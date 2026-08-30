@@ -92,6 +92,14 @@ that no longer exists.
       well under ~200ms on a warm cache (was 447–539ms before windowing; a
       return to that range means every card is mounting again)
 
+## Cache headers (added 2026-08-30)
+
+- [ ] Browser devtools on `GET /api/v1/content/believe?limit=3`: response
+      carries `Cache-Control: public, max-age=30, stale-while-revalidate=60`
+      and an `Etag`
+- [ ] Any `/api/v1/admin/*` response carries NO Cache-Control header — a
+      cached admin response means an edit could show stale truth
+
 ## Indexes (added 2026-08-30)
 
 - [ ] `node apps/backend/scripts/sync-indexes.js --dry` reports 0 to drop and
