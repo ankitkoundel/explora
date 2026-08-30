@@ -92,6 +92,12 @@ that no longer exists.
       well under ~200ms on a warm cache (was 447–539ms before windowing; a
       return to that range means every card is mounting again)
 
+## Indexes (added 2026-08-30)
+
+- [ ] `node apps/backend/scripts/sync-indexes.js --dry` reports 0 to drop and
+      0 to create on every segment — anything else means the code's index
+      declarations and the live database have drifted apart
+
 ## Shared registry generation (ADR-013, added 2026-08-30)
 
 - [ ] `npm run dev` prints the two `[generate-shared]` lines BEFORE anything

@@ -11,7 +11,7 @@
 //  - derived boolean flags (e.g. hasFullArticle) for detailOnly fields, so a
 //    feed list can report that a long body exists without carrying it
 const mongoose = require("mongoose");
-const { REGISTRY, derivedFlags, thumbFields } = require("./registry");
+const { REGISTRY, derivedFlags, thumbFields, dedupeFields } = require("./registry");
 
 function buildSchema(cfg) {
   const shape = {};
@@ -59,8 +59,19 @@ function buildSchema(cfg) {
   };
 
   const schema = new mongoose.Schema(shape, { timestamps: true });
+  // Feed sort + cursor: newest first, _id as the tiebreaker (both declared
+  // since Stage 2A). 2026-08-30: the category index gained the SAME tiebreaker
+  // — bulk import routinely creates several rows inside one second, and
+  // without _id in the index a filtered feed has to hand-sort those ties.
   schema.index({ createdAt: -1, _id: -1 });
-  schema.index({ category: 1, createdAt: -1 });
+  schema.index({ category: 1, createdAt: -1, _id: -1 });
+  // Duplicate check (2026-08-30): bulk import asks "does this row exist?" per
+  // row, matched on the segment's dedupeOn fields. Unindexed, that is a full
+  // collection scan per imported row — invisible at 86 documents, a real cost
+  // at five thousand. Registry-driven, so tell-me-why indexes `question` and
+  // top10 indexes title+category without anything hand-listed here.
+  const dd = dedupeFields(cfg);
+  if (dd.length) schema.index(Object.fromEntries(dd.map((f) => [f, 1])));
   return schema;
 }
 

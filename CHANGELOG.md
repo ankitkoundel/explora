@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 2026-08-30 — Indexes completed: the filtered-feed tiebreaker and the duplicate check
+
+An honest correction first: the feed's core indexes have existed since Stage 2A —
+`{ createdAt, _id }` and `{ category, createdAt }` were declared in modelFactory all
+along, and a fresh proposal to "add indexes" nearly re-did built work before checking.
+What the check found instead were two real gaps:
+
+**1. The category index lacked the `_id` tiebreaker.** The feed sorts newest-first with
+`_id` breaking timestamp ties, and bulk import routinely creates several rows inside one
+second — so a filtered feed over imported content forced a hand-sort on those ties. The
+index is now `{ category, createdAt, _id }`, matching the sort exactly.
+
+**2. The duplicate check had no index at all.** Every bulk-import row asks "does this
+already exist?", matched on the segment's `dedupeOn` fields — a full collection scan per
+row, invisible at 86 documents and a real cost at five thousand. Each collection now
+indexes its own dedupe fields, read from the registry (so tell-me-why indexes
+`question` and top10 indexes title+category with nothing hand-listed).
+
+**The leftover, and its tool:** changing an index definition makes MongoDB build the new
+one but never delete the old, so the boot left six obsolete `category_1_createdAt_-1`
+indexes behind. `scripts/sync-indexes.js` (dry mode first, same pattern as the thumbs
+backfill) reconciles the database to the code: the dry run predicted exactly six drops
+and zero creates, the real run dropped exactly those six, and the re-run reports
+0/0 — the script now stands as the index drift detector alongside the bulk-hint,
+backfill and generate-shared checks. Scope deliberately narrow: only the six
+registry-built content models; Category and SegmentControl are untouched.
+
+
 ## 2026-08-30 — The shared registry is now GENERATED. The last duplication is gone.
 
 Since 2026-08-19 the project carried a "known duplication" note: segment definitions
