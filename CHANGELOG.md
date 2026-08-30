@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 2026-08-30 — Correcting an omission: the Expo SDK 53→57 upgrade is now on PLAN
+
+Scheduled verbally on 2026-08-14 — day one of the resurrection, when the SDK-53 Expo Go
+bridge was installed precisely because the project had fallen four versions behind —
+with a written promise to add it to the docs "at the next commit". The entry was never
+written. Sixteen days of governance carried exactly one undocumented commitment, and it
+was the owner's memory that caught it, not the docs. Recorded here as the failure it
+was: the system works only when promises to it are kept.
+
+Necessity, verified against current sources on 2026-08-30: Expo Go supports only the
+latest SDK (the SDK-53 download the dev workflow depends on is a courtesy artifact that
+can vanish); EAS backward compatibility for old SDKs runs out — public reports from May
+2026 show even SDK 54 refused in places; and Google Play's target-API requirements age
+old SDKs out of store eligibility regardless. Not necessary for today's development;
+non-negotiable before launch.
+
+Placed as launch-prep item ONE, ahead of the release-build measurement runs, because
+measurements must measure the stack that ships. Docs-only commit.
+
+
 ## 2026-08-30 — Cache headers on public reads. Phase 3 is complete.
 
 Express has ETagged every JSON response all along — the fingerprint half of HTTP
