@@ -1,5 +1,43 @@
 # CHANGELOG
 
+## 2026-08-30 — The shared registry is now GENERATED. The last duplication is gone.
+
+Since 2026-08-19 the project carried a "known duplication" note: segment definitions
+lived in `engine/registry.js` AND in `packages/shared/src/index.js`, so adding a field
+meant editing both, and drift bit twice (the wrong "Expected columns" hint; the mirror
+not knowing top10 has a points array). That note is retired.
+
+**How (ADR-013, option B — generation, not an endpoint):**
+- The engine registry gained `ui` hints — display labels, text-vs-textarea, and which
+  fields the admin table shows. This knowledge lived only in the mirror and no rule can
+  derive it (readMoreUrl is 1000 characters and still a one-line box), so it moved into
+  the single source. The backend ignores these hints entirely.
+- `scripts/generate-shared.js` reads the registry and writes the shared file, with a
+  loud DO-NOT-EDIT header. Its `--check` mode proved the output identical to the
+  hand-written mirror BEFORE the first overwrite — the collapse changed nothing, and
+  that was demonstrated, not assumed.
+- `npm run dev` (and dev:debug) now regenerate the file automatically before anything
+  starts, so under normal use drift is mechanically impossible. A hand edit to the
+  generated file is overwritten on the next start, which is the point.
+
+**Shape contract, deliberate:** the generated file is identical in shape to the old
+one — top10 still lists only `title`, and the admin's array10 special case stands.
+Collapsing a duplication and redesigning the client shape are different jobs; doing
+both at once would give a regression two possible causes.
+
+**Supersedes** the 2026-08-19 suggestion (in the old mirror's own header) to serve the
+registry over an endpoint. That was written before the admin had five files importing
+static shapes; an endpoint would make the admin unable to render until the backend
+answers, and its failure is a blank screen at runtime where generation's failure is a
+stale-but-working file caught by --check. Same principle as ever: pick the failure you
+can recover from.
+
+**Verified:** --check reported MATCH in two independent environments before the
+overwrite; the full admin sweep (sidebar, dashboard, manager tables and edit forms,
+upload forms, bulk-upload hints) behaves identically; the predev hook fires first on
+every start.
+
+
 ## 2026-08-29 — Offline state: a dead network stops masquerading as an empty segment
 
 REGRESSION gap 9, resolved. `error` had been exposed by the hook since the loading-path

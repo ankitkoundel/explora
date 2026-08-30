@@ -1,114 +1,200 @@
-// @explora/shared — cross-app constants (RULES R9: never copy-pasted).
-// SEGMENTS mirrors the backend engine/registry.js for CLIENT purposes:
-// which fields each segment's forms/tables show. The backend registry remains
-// the authority for storage/validation.
+// @explora/shared — GENERATED FILE. DO NOT EDIT.
 //
-// KNOWN DUPLICATION (flagged 2026-08-19): field definitions live here AND in
-// engine/registry.js, so adding a field means editing both. Worth collapsing
-// later — the backend could serve its registry over an endpoint the admin
-// reads at boot. Until then, keep the two in sync.
+// Derived from apps/backend/engine/registry.js by scripts/generate-shared.js
+// (ADR-013). Labels, input widgets and table columns come from the registry's
+// `ui` hints; everything else from its storage definitions. To change ANYTHING
+// here, edit the registry and run `npm run dev` (the predev hook regenerates)
+// or `node apps/backend/scripts/generate-shared.js`.
 //
-// FIELD FLAGS
-//   type: "text" | "textarea"
-//   required
-//   detailOnly — NOT returned by list endpoints. Forms must load the single
-//                item (GET /api/v1/admin/content/:segment/:id) before editing,
-//                or saving would submit an empty value over stored content.
-
-// Read More (restored 2026-08-19): fullArticle is the in-app body, readMoreUrl
-// an external link. Both optional — a card shows the action if either exists,
-// preferring the in-app body. read-bites deliberately has no readMoreUrl: its
-// affiliateLink already serves that role.
-const FULL_ARTICLE = {
-  name: "fullArticle",
-  label: "Full Article (optional — shown on the Read More screen)",
-  type: "textarea",
-  required: false,
-  detailOnly: true,
-};
-const READ_MORE_URL = {
-  name: "readMoreUrl",
-  label: "Read More URL (optional — opens outside the app)",
-  type: "text",
-  required: false,
-};
+// A hand edit to this file WILL be overwritten by the next regeneration.
 
 export const SEGMENTS = [
   {
-    key: "news",
-    label: "News",
-    fields: [
-      { name: "title", label: "Title", type: "text", required: true },
-      { name: "summary", label: "Summary", type: "textarea", required: true },
-      { ...FULL_ARTICLE },
-      { ...READ_MORE_URL },
+    "key": "news",
+    "label": "News",
+    "fields": [
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "summary",
+        "label": "Summary",
+        "type": "textarea",
+        "required": true
+      },
+      {
+        "name": "fullArticle",
+        "label": "Full Article (optional — shown on the Read More screen)",
+        "type": "textarea",
+        "required": false,
+        "detailOnly": true
+      },
+      {
+        "name": "readMoreUrl",
+        "label": "Read More URL (optional — opens outside the app)",
+        "type": "text",
+        "required": false
+      }
     ],
-    primary: "title",
-    secondary: "summary",
-    image: "single",
+    "primary": "title",
+    "secondary": "summary",
+    "image": "single"
   },
   {
-    key: "movie-minute",
-    label: "Movie Minute",
-    fields: [
-      { name: "title", label: "Title", type: "text", required: true },
-      { name: "summary", label: "Summary", type: "textarea", required: true },
-      { ...FULL_ARTICLE },
-      { ...READ_MORE_URL },
+    "key": "movie-minute",
+    "label": "Movie Minute",
+    "fields": [
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "summary",
+        "label": "Summary",
+        "type": "textarea",
+        "required": true
+      },
+      {
+        "name": "fullArticle",
+        "label": "Full Article (optional — shown on the Read More screen)",
+        "type": "textarea",
+        "required": false,
+        "detailOnly": true
+      },
+      {
+        "name": "readMoreUrl",
+        "label": "Read More URL (optional — opens outside the app)",
+        "type": "text",
+        "required": false
+      }
     ],
-    primary: "title",
-    secondary: "summary",
-    image: "single",
+    "primary": "title",
+    "secondary": "summary",
+    "image": "single"
   },
   {
-    key: "read-bites",
-    label: "Read Bites",
-    fields: [
-      { name: "title", label: "Title", type: "text", required: true },
-      { name: "summary", label: "Summary", type: "textarea", required: true },
-      { name: "affiliateLink", label: "Affiliate Link (optional)", type: "text", required: false },
-      { ...FULL_ARTICLE },
+    "key": "read-bites",
+    "label": "Read Bites",
+    "fields": [
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "summary",
+        "label": "Summary",
+        "type": "textarea",
+        "required": true
+      },
+      {
+        "name": "affiliateLink",
+        "label": "Affiliate Link (optional)",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "fullArticle",
+        "label": "Full Article (optional — shown on the Read More screen)",
+        "type": "textarea",
+        "required": false,
+        "detailOnly": true
+      }
     ],
-    primary: "title",
-    secondary: "summary",
-    image: "single",
+    "primary": "title",
+    "secondary": "summary",
+    "image": "single"
   },
   {
-    key: "believe",
-    label: "Believe It or Not",
-    fields: [
-      { name: "title", label: "Title", type: "text", required: true },
-      { name: "fact", label: "Fact", type: "textarea", required: true },
-      { ...FULL_ARTICLE },
-      { ...READ_MORE_URL },
+    "key": "believe",
+    "label": "Believe It or Not",
+    "fields": [
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "fact",
+        "label": "Fact",
+        "type": "textarea",
+        "required": true
+      },
+      {
+        "name": "fullArticle",
+        "label": "Full Article (optional — shown on the Read More screen)",
+        "type": "textarea",
+        "required": false,
+        "detailOnly": true
+      },
+      {
+        "name": "readMoreUrl",
+        "label": "Read More URL (optional — opens outside the app)",
+        "type": "text",
+        "required": false
+      }
     ],
-    primary: "title",
-    secondary: "fact",
-    image: "single",
+    "primary": "title",
+    "secondary": "fact",
+    "image": "single"
   },
   {
-    key: "tell-me-why",
-    label: "Tell Me Why?",
-    fields: [
-      { name: "question", label: "Question", type: "text", required: true },
-      { name: "answer", label: "Answer", type: "textarea", required: true },
-      { ...FULL_ARTICLE },
-      { ...READ_MORE_URL },
+    "key": "tell-me-why",
+    "label": "Tell Me Why?",
+    "fields": [
+      {
+        "name": "question",
+        "label": "Question",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "answer",
+        "label": "Answer",
+        "type": "textarea",
+        "required": true
+      },
+      {
+        "name": "fullArticle",
+        "label": "Full Article (optional — shown on the Read More screen)",
+        "type": "textarea",
+        "required": false,
+        "detailOnly": true
+      },
+      {
+        "name": "readMoreUrl",
+        "label": "Read More URL (optional — opens outside the app)",
+        "type": "text",
+        "required": false
+      }
     ],
-    primary: "question",
-    secondary: "answer",
-    image: "single",
+    "primary": "question",
+    "secondary": "answer",
+    "image": "single"
   },
   {
-    key: "top10",
-    label: "Top 10",
-    // No Read More: ten points with ten images is already the long form.
-    fields: [{ name: "title", label: "Title", type: "text", required: true }],
-    primary: "title",
-    secondary: null,
-    image: "array10",
-    categoryRequired: true,
-  },
+    "key": "top10",
+    "label": "Top 10",
+    "fields": [
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      }
+    ],
+    "primary": "title",
+    "secondary": null,
+    "image": "array10",
+    "categoryRequired": true
+  }
 ];
 
 export const SEGMENT_KEYS = SEGMENTS.map((s) => s.key);

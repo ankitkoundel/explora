@@ -92,6 +92,16 @@ that no longer exists.
       well under ~200ms on a warm cache (was 447–539ms before windowing; a
       return to that range means every card is mounting again)
 
+## Shared registry generation (ADR-013, added 2026-08-30)
+
+- [ ] `npm run dev` prints the two `[generate-shared]` lines BEFORE anything
+      else boots (the predev hook fires)
+- [ ] `node apps/backend/scripts/generate-shared.js --check` reports MATCH —
+      a MISMATCH means someone hand-edited the generated file or the registry
+      changed without a regeneration
+- [ ] `packages/shared/src/index.js` begins with the GENERATED / DO NOT EDIT
+      header
+
 ## Offline state (REGRESSION 9 fix, added 2026-08-29)
 
 - [ ] Airplane mode + a never-visited filter key: "Can't connect" with Try

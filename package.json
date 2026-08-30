@@ -12,6 +12,9 @@
     "backend": "npm start --workspace apps/backend",
     "admin": "npm start --workspace apps/admin",
     "mobile": "npm run dev --prefix apps/mobile",
+    "generate:shared": "node apps/backend/scripts/generate-shared.js",
+    "predev": "npm run generate:shared",
+    "predev:debug": "npm run generate:shared",
     "dev": "concurrently -n backend,admin,mobile -c blue,green,magenta \"npm run backend\" \"npm run admin\" \"npm run mobile\"",
     "dev:debug": "concurrently -n backend,admin,mobile -c blue,green,magenta \"npm run backend\" \"npm run admin\" \"npm run dev:debug --prefix apps/mobile\""
   },

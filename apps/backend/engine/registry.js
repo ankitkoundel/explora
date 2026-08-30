@@ -42,6 +42,15 @@
 //                 with safe defaults — existing documents read as "no thumb
 //                 yet" with no migration. thumbFields() below is the single
 //                 source of the naming rule.
+//   ui          — CLIENT-ONLY presentation hints, ignored by the backend
+//                 entirely. Per field: { label, input: "text"|"textarea" };
+//                 per segment: { primary, secondary } (which fields the admin
+//                 table shows). These exist because packages/shared is now
+//                 GENERATED from this file (ADR-013): the mirror carried
+//                 display knowledge no heuristic can derive (readMoreUrl is
+//                 1000 chars and still a one-line input), so that knowledge
+//                 moved here — the single source now includes presentation.
+//                 Edit labels HERE; the generated file says so too.
 //   dedupeOn    — which field(s) make a row unique, used by bulk import to
 //                 skip rows that already exist. Added 2026-08-25 when bulk
 //                 upload moved onto the registry: this rule previously lived
@@ -67,6 +76,7 @@ const FULL_ARTICLE = {
   type: "string",
   required: false,
   maxLength: 50000,
+  ui: { label: "Full Article (optional — shown on the Read More screen)", input: "textarea" },
   searchable: false, // long bodies would dominate/slow regex search
   detailOnly: true,
   // Because the body is detailOnly, a feed card cannot see whether one exists.
@@ -78,6 +88,7 @@ const READ_MORE_URL = {
   type: "string",
   required: false,
   maxLength: 1000,
+  ui: { label: "Read More URL (optional — opens outside the app)", input: "text" },
 };
 
 const REGISTRY = {
@@ -86,11 +97,12 @@ const REGISTRY = {
     modelName: "NewsContent",
     keyPrefix: "news",
     fields: {
-      title: { type: "string", required: true, maxLength: 300, searchable: true },
-      summary: { type: "string", required: true, maxLength: 2000, searchable: true },
+      title: { type: "string", required: true, maxLength: 300, searchable: true , ui: { label: "Title", input: "text" } },
+      summary: { type: "string", required: true, maxLength: 2000, searchable: true , ui: { label: "Summary", input: "textarea" } },
       fullArticle: { ...FULL_ARTICLE },
       readMoreUrl: { ...READ_MORE_URL },
     },
+    ui: { primary: "title", secondary: "summary" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
@@ -101,11 +113,12 @@ const REGISTRY = {
     modelName: "MovieMinuteContent",
     keyPrefix: "movie-minute",
     fields: {
-      title: { type: "string", required: true, maxLength: 300, searchable: true },
-      summary: { type: "string", required: true, maxLength: 4000, searchable: true },
+      title: { type: "string", required: true, maxLength: 300, searchable: true , ui: { label: "Title", input: "text" } },
+      summary: { type: "string", required: true, maxLength: 4000, searchable: true , ui: { label: "Summary", input: "textarea" } },
       fullArticle: { ...FULL_ARTICLE },
       readMoreUrl: { ...READ_MORE_URL },
     },
+    ui: { primary: "title", secondary: "summary" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
@@ -116,17 +129,18 @@ const REGISTRY = {
     modelName: "ReadBitesContent",
     keyPrefix: "read-bites",
     fields: {
-      title: { type: "string", required: true, maxLength: 300, searchable: true },
-      summary: { type: "string", required: true, maxLength: 4000, searchable: true },
+      title: { type: "string", required: true, maxLength: 300, searchable: true , ui: { label: "Title", input: "text" } },
+      summary: { type: "string", required: true, maxLength: 4000, searchable: true , ui: { label: "Summary", input: "textarea" } },
       // Legacy schema marked this required; real rows exist with "" — engine
       // treats it as optional (more permissive superset; noted in CHANGELOG).
       // NOTE: affiliateLink IS this segment's external link, so read-bites
       // deliberately has no readMoreUrl — two link fields on one card would be
       // ambiguous for both the admin filling the form and the card deciding
       // which to open.
-      affiliateLink: { type: "string", required: false, maxLength: 1000 },
+      affiliateLink: { type: "string", required: false, maxLength: 1000 , ui: { label: "Affiliate Link (optional)", input: "text" } },
       fullArticle: { ...FULL_ARTICLE },
     },
+    ui: { primary: "title", secondary: "summary" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
@@ -137,11 +151,12 @@ const REGISTRY = {
     modelName: "BelieveContent",
     keyPrefix: "believe",
     fields: {
-      title: { type: "string", required: true, maxLength: 300, searchable: true },
-      fact: { type: "string", required: true, maxLength: 4000, searchable: true },
+      title: { type: "string", required: true, maxLength: 300, searchable: true , ui: { label: "Title", input: "text" } },
+      fact: { type: "string", required: true, maxLength: 4000, searchable: true , ui: { label: "Fact", input: "textarea" } },
       fullArticle: { ...FULL_ARTICLE },
       readMoreUrl: { ...READ_MORE_URL },
     },
+    ui: { primary: "title", secondary: "fact" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
@@ -152,12 +167,13 @@ const REGISTRY = {
     modelName: "TellMeWhyContent",
     keyPrefix: "tell-me-why",
     fields: {
-      question: { type: "string", required: true, maxLength: 500, searchable: true },
-      answer: { type: "string", required: true, maxLength: 4000, searchable: true },
+      question: { type: "string", required: true, maxLength: 500, searchable: true , ui: { label: "Question", input: "text" } },
+      answer: { type: "string", required: true, maxLength: 4000, searchable: true , ui: { label: "Answer", input: "textarea" } },
       fullArticle: { ...FULL_ARTICLE },
       readMoreUrl: { ...READ_MORE_URL },
     },
     readerShowsSummary: false,
+    ui: { primary: "question", secondary: "answer" },
     // This segment has no title — the question is what makes a row unique.
     dedupeOn: ["question"],
     image: { field: "image", ...IMG_LANDSCAPE, required: true },
@@ -168,9 +184,10 @@ const REGISTRY = {
     modelName: "Top10Content",
     keyPrefix: "top10",
     fields: {
-      title: { type: "string", required: true, maxLength: 300, searchable: true },
+      title: { type: "string", required: true, maxLength: 300, searchable: true , ui: { label: "Title", input: "text" } },
       points: { type: "stringArray", length: 10 },
     },
+    ui: { primary: "title", secondary: null },
     // No Read More: ten points with ten images IS the long form. A reader
     // scrolls it in place rather than leaving for a longer version.
     // Array of 10 portrait images stored in `images`
