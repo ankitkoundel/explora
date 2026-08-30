@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 2026-08-30 — SDK-57 migration, Move 1: five never-imported packages deleted (on SDK 53)
+
+Branch `sdk-57-upgrade`; `main` frozen at tag `pre-sdk57`. Reconnaissance against actual
+imports found five of the mobile app's seventeen dependencies referenced NOWHERE in app
+code — `@react-navigation/native`, `react-native-screens`,
+`react-native-safe-area-context`, `react-native-gesture-handler`, and
+`react-native-reanimated` (only its babel plugin line existed, serving nothing) — all
+leftovers from the original template; the app's navigation is entirely the custom
+pager. reanimated is also the single most notorious breaker of the SDK 54 upgrade, so
+for this project it became a deletion instead of a migration.
+
+Removed the five from package.json and the reanimated plugin from babel.config.js (with
+a note: if reanimated is ever added FOR REAL, its plugin returns, last in the list).
+Verified on device, on SDK 53, full stack running: all segments, deep swipes, Read
+More, filter apply/clear, Search, Saved — identical behaviour. The upgrade surface
+shrank while standing on known ground.
+
+A verification detour worth recording: the first sweep ran with the backend OFF (bad
+instruction, owner caught the symptoms), and accidentally demonstrated the resilience
+stack — feeds served from disk (Layer 1), Read More honestly failing (no disk copy of
+bodies), and Layer 3's dim holding indefinitely because the new set never arrived.
+Watch-note for after the migration: a dim that never resolves is only escapable via the
+filter pill's ×; consider whether the offline state should also cover that path.
+
 ## 2026-08-30 — Correcting an omission: the Expo SDK 53→57 upgrade is now on PLAN
 
 Scheduled verbally on 2026-08-14 — day one of the resurrection, when the SDK-53 Expo Go
