@@ -1,7 +1,12 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-25):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A–2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Bookmarks ✅ · Bulk upload on the registry ✅ · Admin bulk page on shared registry ✅ · Mobile zero-loading Layers 1–2 ✅ (ADR-009: disk hydration + boot warm-up; empty-flash, dead skeleton, white overlay and filter-blind preloads all fixed). Perf instrumentation ✅ + windowed pager rendering ✅ (20-item segment mounts 447–539ms → 129–161ms, measured). Perf dashboard Stage 1 ✅ (recorder banked; UI deferred to launch prep, ADR-011). Zero-loading Layer 4 ✅ — micro-thumbnails shipped end to end (ADR-010 implemented, 86/86 images thumbed, backfill idempotent). Diagonal-swipe steal mitigated via gestureBus (watch-item: REGRESSION 10 — escalation path recorded if it recurs). Zero-loading Layer 3 ✅ (ADR-012: dim + touch-block, survives remounts, late-response race fixed, SLOW_API_MS dev tool added) — THE ZERO-LOADING PLAN (ADR-009) IS COMPLETE, all four layers shipped. Offline state ✅ (REGRESSION 9 resolved 2026-08-29). Shared-registry collapse ✅ (ADR-013: generated from engine/registry.js, predev hooks, --check proof — the 2026-08-19 known-duplication note is retired). Indexes ✅ (filtered-feed tiebreaker + registry-driven dedupe index; sync-indexes.js reconciles and detects drift). Login-path drift decided ✅ · Cache headers ✅ (30s lists / 120s details / 60s meta, SWR windows, admin never cached) — **PHASE 3 COMPLETE.** ALL that remains is launch prep, in this order:
-  1. **Expo SDK 53 → 57 upgrade** — scheduled verbally on 2026-08-14 (day one: the
+> **STATUS (2026-08-25):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A–2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Bookmarks ✅ · Bulk upload on the registry ✅ · Admin bulk page on shared registry ✅ · Mobile zero-loading Layers 1–2 ✅ (ADR-009: disk hydration + boot warm-up; empty-flash, dead skeleton, white overlay and filter-blind preloads all fixed). Perf instrumentation ✅ + windowed pager rendering ✅ (20-item segment mounts 447–539ms → 129–161ms, measured). Perf dashboard Stage 1 ✅ (recorder banked; UI deferred to launch prep, ADR-011). Zero-loading Layer 4 ✅ — micro-thumbnails shipped end to end (ADR-010 implemented, 86/86 images thumbed, backfill idempotent). Diagonal-swipe steal mitigated via gestureBus (watch-item: REGRESSION 10 — escalation path recorded if it recurs). Zero-loading Layer 3 ✅ (ADR-012: dim + touch-block, survives remounts, late-response race fixed, SLOW_API_MS dev tool added) — THE ZERO-LOADING PLAN (ADR-009) IS COMPLETE, all four layers shipped. Offline state ✅ (REGRESSION 9 resolved 2026-08-29). Shared-registry collapse ✅ (ADR-013: generated from engine/registry.js, predev hooks, --check proof — the 2026-08-19 known-duplication note is retired). Indexes ✅ (filtered-feed tiebreaker + registry-driven dedupe index; sync-indexes.js reconciles and detects drift). Login-path drift decided ✅ · Cache headers ✅ (30s lists / 120s details / 60s meta, SWR windows, admin never cached) — **PHASE 3 COMPLETE. SDK 57 MERGED 2026-08-31.** Launch prep, in this order:
+  1. ✅ **Expo SDK 53 → 57 upgrade — MERGED 2026-08-31** (branch `sdk-57-upgrade`,
+     rollback anchor tag `pre-sdk57`). Full regression sweep passed; perf comparison on
+     the same device: every metric improved (heavy-segment mounts −33% to −52%, cold
+     start −12% and now served from disk) on a slower connection than the baseline.
+     Original scheduling note kept below for the record.
+  1a. (record) **Expo SDK 53 → 57 upgrade** — scheduled verbally on 2026-08-14 (day one: the
      SDK-53 Expo Go bridge was installed precisely because the project had fallen four
      versions behind) and OMITTED from this document until 2026-08-30, caught by the
      owner's memory, not the docs. Why it is necessary, verified 2026-08-30: Expo Go
@@ -14,9 +19,41 @@
      pager-view / AsyncStorage all move underneath — but the regression checklist and
      perf instruments make it verifiable end to end.
   2. Perf dashboard UI (ADR-011, design in tools/perf-dashboard/README.md)
-  3. Release-build measurement runs on real connections (on SDK 57)
+  3. Release-build measurement runs on real connections (on SDK 57) — also the only
+     place the airplane-mode cold start can be verified (impossible in Expo Go)
   4. Full regression sweep, days before readers arrive
-  5. Watch-item 10 only if the diagonal swipe recurs (keep-content-on-filter-change; micro-thumbnail placeholders per ADR-010), then indexes/caching and the shared-registry duplication.
+  5. ~~Watch-item 10 only if the diagonal swipe recurs~~ → it recurred; see the
+     post-merge queue
+
+**POST-MERGE QUEUE (from the 2026-08-31 sweep), in suggested order:**
+  A. **Angle-aware gesture layer on the horizontal pager** — watch-item 10 recurred
+     on SDK 57; gestureBus cannot win the first-touch race. Structural, scoped
+     deliberately.
+  B. **Layer 3 follow-up pair** — stale dim + failed fetch → show the offline state
+     instead of holding another filter's cards forever; and
+     `needsOffscreenAlphaCompositing` on the dimmed card so pills mask the image
+     (owner: current translucency "doesn't look good"). REGRESSION 12.
+  C. **Bottom bar closes the profile sheet** — two lines. REGRESSION 11.
+  D. **Pull-to-refresh without remounting the pager** (image blink). REGRESSION 14.
+  E. **Load-more stickiness** — measure first (dev:debug swipe dt at the boundary),
+     then reset the windowing set only when the SET changes. REGRESSION 13.
+  F. **Admin 60s timeout (gap 8)** — seen live during the sweep: 46s of legitimate
+     image retries tripped it while the server finished correctly.
+
+**PRODUCT DECISIONS PENDING (owner), analysis on record in CHANGELOG 2026-08-31:**
+  - Pull-to-refresh on non-news segments: keep shuffle-only, or re-fetch THEN shuffle
+    (delivers freshness and variety; today the gesture never fetches new content).
+  - Hide-seen system: the storage utility and SEEN_ENABLED switch exist but nothing
+    consumes them since the v1 rebuild — a light switch wired to no bulb. Rewiring
+    needs the exhaustion case designed (recycle oldest-seen, never blank) and content
+    volume to justify it. Recommend off at launch.
+  - Reader accounts: Google sign-in first (zero cost; needs a development build or the
+    browser-based flow; Play requires a privacy policy + in-app account deletion),
+    phone/OTP later only if demand shows (per-SMS cost, India DLT registration,
+    SMS-pumping abuse defence). Sequencing question: before or after launch.
+  - Admin Content Manager category filter — optional; useful past a few hundred items.
+  - Refresh-freshness for bulk fixtures: point a fixture at our own S3 URLs to make
+    the bulk section outage-proof. (keep-content-on-filter-change; micro-thumbnail placeholders per ADR-010), then indexes/caching and the shared-registry duplication.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).

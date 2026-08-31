@@ -147,3 +147,15 @@
 - **Shape contract:** the collapse changed the file's authorship, not its shape. top10
   still lists only `title`; the array10 special case stands. Client-shape changes are
   separate, deliberate work.
+
+## ADR-014 (2026-08-31): segment order on the phone is usage-first; admin order is the default and the tiebreaker
+- **Decision (owner):** the tab strip sorts a reader's segments by their own usage
+  counts, falling back to the admin's saved order for ties and for new readers. An
+  admin reorder therefore sets the DEFAULT a new reader meets and never rearranges a
+  UI an existing reader has grown into. Hiding a segment remains an admin call (it is
+  content availability, not layout) and does propagate.
+- **Why:** the admin reorder predates the usage system; the owner judged that a
+  server-side change reshuffling a reader's screen without any action of theirs would
+  be an unwanted change. Readers' favourites drift leftward on their own.
+- **Consequence for verification:** reorders are verified via the `/api/v1/segments`
+  JSON, not the tab strip on a heavily-used device — the strip is expected to differ.

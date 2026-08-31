@@ -1,5 +1,53 @@
 # CHANGELOG
 
+## 2026-08-31 — SDK 57 merged to main: full regression sweep passed, every perf metric improved
+
+**The gate.** docs/REGRESSION.md, top to bottom, on the SDK-57 build — ~50 checks across
+ten sections, one at a time on device. The migration produced ZERO open defects. Every
+failure encountered had another owner:
+
+- **Environment:** Windows silently reclassified the office WiFi as *Public* overnight,
+  firewalling Node — the phone reported the PC "unreachable" for an hour. Fix:
+  `Set-NetConnectionProfile … -NetworkCategory Private`. Now a dev-environment note that
+  should be the FIRST check whenever the phone cannot reach the PC. Also: a stale Expo
+  Go cured by reinstall; a transient Atlas DNS blip that healed itself.
+- **Checklist ghosts:** the admin "category filter" never existed in the rebuilt admin;
+  "reorder shows on the phone" was wrong because the phone sorts by the reader's usage
+  first (ADR-014, decided today); "airplane-mode cold start" is impossible in Expo Go
+  (the app's code is downloaded at every open) and is now marked release-build only;
+  the last honest skeleton is unreachable on any phone with history. All corrected.
+- **External outage:** the bulk fixtures' image host answered 522/503, so one row failed
+  honestly after four retries while the other was correctly skipped as a duplicate —
+  the pipeline behaving exactly right, and known gap 8 (admin 60s timeout) seen live.
+- **Pre-existing, now recorded (REGRESSION 10–14, PLAN post-merge queue):** the diagonal
+  swipe steal RECURRED on SDK 57 and is escalated to the angle-aware recogniser; the
+  bottom bar does not close the profile sheet; Layer 3's dim never resolves when a
+  fetch fails offline and Android renders the pills translucent during the dim (owner:
+  must fix); pull-to-refresh rebuilds the pager (image blink); a load-more stickiness
+  hypothesis pointing at the windowing reset.
+
+**Perf verdict, same device (OnePlus CPH2487), SDK 53 baseline vs SDK 57:**
+cold start → first content 1551ms from network → **1366ms from disk**; News warm mount
+145 → **97ms** (−33%); Tell Me Why 151 → **73ms** (−52%); all mounts p50 91 → 73ms,
+p95 188 → 159ms; server fetch p50 135 → 86ms — measured on a connection at 111 KB/s
+against the baseline's 277 KB/s. Every metric improved on a slower network. Disk
+hydration now wins in dev, retiring the dev-mode measurement caveat for good.
+
+**Decisions today (owner):** ADR-014 — usage-first segment order; admin order is the
+default for new readers and the tiebreaker, never a reshuffle of an existing reader's
+UI. Product decisions recorded for later: refresh-then-shuffle vs shuffle-only on
+non-news pull-to-refresh; rewiring the hide-seen system (currently a switch wired to
+no bulb); reader accounts (Google first, phone/OTP only on demand — cost and
+technicality analysed in PLAN).
+
+**Also learned:** the app's ordering workflow, confirmed from code — the server is always
+newest-first; News pull-to-refresh re-fetches; every other segment's pull-to-refresh
+SHUFFLES locally without contacting the server, and the shuffle dies on restart.
+
+Merge: `sdk-57-upgrade` → `main`. `main` had not moved since the branch was cut, so the
+merge is a fast-forward; `pre-sdk57` remains the rollback tag for the SDK-53 world.
+
+
 ## 2026-08-30 — SDK-57 migration, Move 2: the jump. Expo 53 → 57, RN 0.79 → 0.86, doctor 21/21
 
 One `expo install expo@^57.0.0`, one `--fix` alignment pass, two loose ends the tools

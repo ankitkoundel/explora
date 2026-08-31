@@ -23,7 +23,9 @@ that no longer exists.
 - [ ] Login succeeds; bad password is rejected
 - [ ] Dashboard shows real per-segment counts (not zeros, not placeholders)
 - [ ] Content Manager — list loads for each of the six segments
-- [ ] Content Manager — category filter narrows the list
+- [ ] ~~Content Manager — category filter narrows the list~~ CORRECTED 2026-08-31:
+      no such control exists in the rebuilt admin (category is a table column and
+      an edit-form field only). Adding one is an optional post-merge feature.
 - [ ] Content Manager — search returns matches (check Top 10 specifically;
       it had its own search bug historically)
 - [ ] Edit an item, save, reopen — the change persisted
@@ -31,8 +33,17 @@ that no longer exists.
       with a working thumbnail
 - [ ] Delete that item; it disappears from both admin and phone
 - [ ] Category Manager — list loads; add and delete a test category
-- [ ] Segment Manager — list loads; reorder works; enable/disable toggle works
+- [ ] Segment Manager — list loads; reorder works (press Save Order — the pale
+      button means saved); enable/disable toggle works. VERIFY REORDER via
+      `http://localhost:5000/api/v1/segments` (positions in the JSON), NOT the
+      phone's tab strip: the phone sorts by the reader's own usage first and
+      uses admin order only as the tiebreaker (ADR-014). Disabled segments DO
+      disappear from the phone; labels DO propagate.
 - [ ] Segment Manager — edit a segment label and save
+- [ ] NOTE (2026-08-31): the fixtures download images from an external web host;
+      when that host is down (522/503) rows fail honestly after 4 retries and
+      the 46s of retrying trips the admin's 60s timeout (known gap 8). A fixture
+      pointing at our own S3 URLs would make this section outage-proof.
 - [ ] Bulk Upload — import `docs/fixtures/bulk-test-believe.csv` on Believe:
       2 processed, 2 success, images on S3 (baseline; plain columns only)
 - [ ] Bulk Upload — import the SAME file again: 2 processed, 0 success, both
@@ -71,8 +82,11 @@ that no longer exists.
 
 - [ ] Cold start (second run onward): content visible in ~1s or less, straight from
       disk, no skeleton, then silently refreshes
-- [ ] Airplane mode + kill + reopen: last session's content shows from disk; no
-      blank screen, no crash
+- [ ] RELEASE BUILD ONLY — airplane mode + kill + reopen: last session's content
+      shows from disk. IMPOSSIBLE in Expo Go: the app's code is downloaded from
+      the PC at every open, so airplane mode yields Expo Go's own "failed to
+      download remote update" screen before our app runs. Expo Go variant: the
+      offline-state section (airplane mode WHILE the app is running).
 - [ ] Pull-to-refresh: content stays visible throughout — NO white sheet (the old
       overlay is deleted; a white flash here is a regression)
 - [ ] Swipe deep enough to trigger loadMore: no white flash mid-scroll (same overlay)
@@ -143,7 +157,10 @@ but makes unthrottled verification meaningless.
 - [ ] A filter with no content in that segment: dim, then the empty message
 - [ ] Clearing the filter via the pill's × behaves the same way
 - [ ] Saved mode never shows stale/dimmed content — bookmarks re-read fresh
-- [ ] The only remaining skeleton: a segment never viewed this session
+- [ ] The only remaining skeleton: a segment never viewed on this INSTALL —
+      observable only after a fresh install or cleared storage; on a phone with
+      any history the fallback ladder (disk, warm-up, last-shown) makes it
+      unreachable, which is the success state
 - [ ] SLOW_API_MS removed from .env afterwards; the startup warning is gone
 
 ## Micro-thumbnails (ADR-010, added 2026-08-26)
@@ -163,6 +180,22 @@ but makes unthrottled verification meaningless.
 - [ ] `node apps/backend/scripts/backfill-thumbs.js --dry` reports 0 to make on
       a fully-thumbed database; a nonzero count means some write path stopped
       generating thumbs
+
+## Dev-environment notes (learned the hard way, 2026-08-31)
+
+- Phone cannot reach the PC (Expo Go "failed to download remote update", phone
+  browser says the PC address is unreachable): run `Get-NetConnectionProfile`.
+  If NetworkCategory is **Public**, Windows is firewalling Node. Fix in an
+  Administrator PowerShell:
+  `Set-NetConnectionProfile -InterfaceAlias "Wi-Fi" -NetworkCategory Private`.
+  A Windows update or WiFi reconnect can flip this overnight. Check it FIRST.
+- Expo Go stuck on a stale project after the PC side changed: reinstall Expo Go
+  (the SDK-57 build is a direct APK from expo.dev; the Play Store listing may
+  lag an SDK or more).
+- `Web Bundling failed … react-native-web` in Metro is harmless noise caused by
+  opening the :8081 address in a desktop browser; web is not a target.
+- Under `concurrently`, Metro never prints a QR code — use Expo Go's manual URL
+  `exp://<PC-IP>:8081`.
 
 ## Cleanup after running
 
@@ -238,6 +271,34 @@ built halfway and never connected end to end. None was caused by 2D.
    found 2026-08-25 during the loading-path work. With disk hydration this now
    only bites users whose disk cache is also empty (first run offline), but it
    still deserves a real offline state.
+
+14. **Pull-to-refresh rebuilds the pager (image blink).** `handleRefresh` bumps
+    `pagerKey` to return to card one, remounting every card; images detach and
+    re-attach, visible as an image-area blink. Pre-existing. Fix: return to card
+    one via the pager ref instead of remounting.
+
+13. **Load-more stickiness hypothesis.** One card felt sticky around the
+    load-more boundary on SDK 57. Suspect: the windowing `renderedRef` resets on
+    ANY data change, so appending a page tears down far cards mid-swipe. Measure
+    with `dev:debug` swipe dt for a spike at the boundary before fixing; fix
+    would reset only when the SET changes, not when it grows.
+
+12. **Stale dim never resolves offline + translucent pills.** Under a filter
+    with the network down, Layer 3 holds another filter's cards dimmed forever
+    (only the pill's × escapes), and Android applies the 60% dim per child so
+    the pills over the image become see-through. Fix pair: when a fetch FAILS
+    while stale, show the offline state instead; add
+    `needsOffscreenAlphaCompositing` to the dimmed container. Owner: the pills
+    must mask the image as on a normal screen.
+
+11. **Bottom bar does not close the profile sheet.** `goHome` / `openSearch`
+    never touch `profileOpen`; their effects happen under the open sheet.
+    Pre-existing; two-line fix.
+
+10. **Diagonal-swipe steal — RECURRED on SDK 57, ESCALATED.** The gestureBus
+    mitigation cannot win the first-touch race, as its file predicted; pager-view
+    8 did not change the arbitration. Next step, now scheduled: an angle-aware
+    gesture layer on TabPager's horizontal pager.
 
 8. **The admin API client gives up after 60 seconds.** `admin/src/api/client.js`
    sets `timeout: 60000`. A large import — roughly 40+ rows, each needing an
