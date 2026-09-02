@@ -14,6 +14,7 @@ import {
   Switch,
   Text,
   View,
+  PanResponder,
 } from "react-native";
 import PagerView from "react-native-pager-view";
 // Category tiles render through expo-image (2026-08-30, SDK 57): the core RN
@@ -26,7 +27,17 @@ import PagerView from "react-native-pager-view";
 // if it ever blinks.
 import { Image as ExpoImage } from "expo-image";
 import { fetchCategories, fetchSegments, preloadSegment } from "../hooks/useSegments";
-import { onVerticalDragging } from "../utils/gestureBus";
+import {
+  HORIZONTAL_ACTIVATE_X,
+  HORIZONTAL_DOMINANCE,
+  HORIZONTAL_LONG_X,
+  HORIZONTAL_LONG_DOMINANCE,
+  HORIZONTAL_FLICK_MIN_X,
+  HORIZONTAL_FLICK_VX,
+  HORIZONTAL_FLICK_DOMINANCE,
+  HORIZONTAL_COOLDOWN_MS,
+  angleDeg,
+} from "../utils/gestureBus";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
@@ -340,12 +351,72 @@ function TabPagerImpl() {
   const [savedCount, setSavedCount] = useState(0);
 
   const pagerRef = useRef(null);
-  // Horizontal scrolling yields while a vertical drag is in progress (see
-  // gestureBus.js for the nested-pager arbitration problem this addresses).
-  const [horizontalEnabled, setHorizontalEnabled] = useState(true);
-  useEffect(() => onVerticalDragging((v) => setHorizontalEnabled(!v)), []);
+  // HORIZONTAL NAVIGATION IS OUR GESTURE (see gestureBus.js). The pager's own
+  // swiping is off permanently; this Pan accepts only flat swipes and moves
+  // HORIZONTAL NAVIGATION VIA REACT NATIVE'S OWN RESPONDER SYSTEM (2026-09-02).
+  // After three gesture-library constructions failed three different ways (a
+  // wait-for it wouldn't honour, a handler assassinated at touch-down, and
+  // movement events it never delivered), the library is out of the loop. RN's
+  // capture phase asks THIS wrapper about every touch BEFORE its children —
+  // the top-down ordering we needed all along. Decisively flat → claim (the
+  // vertical pager is then cancelled, correctly) and page on release. Anything
+  // else → decline, which touches NOTHING: vertical scrolls natively, never
+  // knowing the question was asked. Steep swipes can be neither stolen nor
+  // eaten, by construction. Verdict thresholds live in gestureBus.js.
+  // CLAIM-AS-TRIGGER (2026-09-02, see gestureBus.js for the history). The
+  // capture-phase check is our proven flat-swipe detector; the page turns the
+  // moment it recognises one. We neither need nor try to keep the gesture —
+  // the native layer can have it.
+  const lastCommitRef = useRef(0);
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_evt, g) => {
+          const ax = Math.abs(g.dx);
+          const ay = Math.abs(g.dy);
+          const flat =
+            (ax > HORIZONTAL_ACTIVATE_X && ax > HORIZONTAL_DOMINANCE * ay) ||
+            (ax > HORIZONTAL_LONG_X && ax > HORIZONTAL_LONG_DOMINANCE * ay) ||
+            (ax > HORIZONTAL_FLICK_MIN_X &&
+              ax > HORIZONTAL_FLICK_DOMINANCE * ay &&
+              Math.abs(g.vx) > HORIZONTAL_FLICK_VX);
+          if (!flat) {
+            // Rejection instrumentation (2026-09-02): distinguishes a swipe
+            // the recogniser SAW and refused (line prints, numbers say why)
+            // from one it never got asked about (silence = the JS thread was
+            // busy building segments, a different fix entirely).
+            if (ax > 12) log("GESTURE", `seen, not flat: dx=${Math.round(g.dx)} dy=${Math.round(g.dy)}`);
+            return false;
+          }
+          const now = Date.now();
+          if (now - lastCommitRef.current < HORIZONTAL_COOLDOWN_MS) return false;
+          const dir = g.dx < 0 ? 1 : -1; // left swipe → next segment
+          const cur = indexRef.current;
+          const target = Math.max(0, Math.min(segsVisible.length, cur + dir));
+          log(
+            "GESTURE",
+            `flat ${angleDeg(g.dx, g.dy)}° dx=${Math.round(g.dx)} dy=${Math.round(g.dy)} ${
+              target === cur ? "(edge)" : `→ page ${target}`
+            }`
+          );
+          if (target !== cur) {
+            lastCommitRef.current = now;
+            pagerRef.current?.setPage(target);
+          }
+          return false; // detection only — the gesture itself is not our business
+        },
+      }),
+    [segsVisible.length]
+  );
   const bootDone = useRef(false); // gates persistence until restore has run
   const [index, setIndex] = useState(1);
+  // Mirror of `index` for the gesture callback. MUST live BELOW the state
+  // declaration: it briefly sat above it, mirrored nothing (undefined), and
+  // every flat swipe computed page NaN — which the native pager treats as
+  // page 0, i.e. phantom navigation to Categories. Found via the "→ page NaN"
+  // log lines on 2026-09-02.
+  const indexRef = useRef(index);
+  indexRef.current = index;
 
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -691,11 +762,12 @@ function TabPagerImpl() {
 
   return (
     <View style={{ flex: 1, backgroundColor: "#fff" }}>
+      <View style={{ flex: 1 }} {...panResponder.panHandlers}>
       <PagerView
         ref={pagerRef}
         style={{ flex: 1 }}
         initialPage={1}
-        scrollEnabled={horizontalEnabled}
+        scrollEnabled={false} // permanently: horizontal navigation is our gesture (gestureBus.js)
         onPageSelected={(e) => setIndex(e.nativeEvent.position)}
         onPageScroll={handlePageScroll}
         orientation="horizontal"
@@ -743,6 +815,7 @@ function TabPagerImpl() {
           );
         })}
       </PagerView>
+      </View>
 
       {/* ---- Top stripe of tab names (visible on feed pages only) ---- */}
       {index >= 1 && (

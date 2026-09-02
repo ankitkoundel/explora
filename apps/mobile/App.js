@@ -2,6 +2,13 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFonts } from "expo-font";
 import { ActivityIndicator, View } from "react-native";
+// Gesture arbitration root (2026-08-31, post-merge item A). The horizontal and
+// vertical pagers fight over diagonal swipes natively, before JS ever sees a
+// touch; only react-native-gesture-handler can settle that on the UI thread.
+// Reinstalled under the condition Move 1's deletion recorded: "if ever needed
+// for real". This root view is inert by itself — it only enables arbitration
+// declared elsewhere.
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import TabPager from "./src/components/TabPager"; // your root UI
 import AppThemeProvider from "./src/theme/ThemeProvider";
@@ -30,8 +37,10 @@ export default function App() {
   }
 
   return (
-    <AppThemeProvider>
-      <TabPager />
-    </AppThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AppThemeProvider>
+        <TabPager />
+      </AppThemeProvider>
+    </GestureHandlerRootView>
   );
 }

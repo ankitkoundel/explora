@@ -94,6 +94,14 @@ export default function SegmentPager({
   // never exceeds the old render-everything behaviour); the set resets when
   // the data array itself is replaced.
   const renderedRef = useRef(new Set());
+
+  // NO gesture-handler wrapper here (2026-09-02). The Native handler that
+  // briefly lived on this pager was cancelling TabPager's horizontal detector
+  // AT TOUCH-DOWN (began→died in 1ms, sixteen times in the measurement log) —
+  // its one-sided "simultaneous" declaration was not honoured. The detector
+  // now manages its own activation up in TabPager; this pager scrolls as a
+  // plain native view and is cancelled only when a decisively FLAT swipe
+  // activates the detector, which is correct.
   const [localItems, setLocalItems] = useState([]);
   const [pagerKey, setPagerKey] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -113,6 +121,9 @@ export default function SegmentPager({
   useEffect(() => {
     renderedRef.current = new Set();
   }, [data]);
+
+  // (The freeze channel that briefly lived here is gone — the claim-as-trigger
+  // design in TabPager needs nothing from this pager. See gestureBus.js.)
 
   // shuffle util
   const shuffleArray = (arr) => {
