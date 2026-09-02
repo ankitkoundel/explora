@@ -1,5 +1,64 @@
 # CHANGELOG
 
+## 2026-09-02 — Diagonal-swipe steal: JS-side fixes proven dead, native patch chosen, development-build setup (checkpoint)
+
+**Where the day started.** Post-merge queue item A. One full day of JS-side
+gesture work is parked on branch `gesture-experiments` (d5371ab) and was reverted from
+`main` by owner decision. Five approaches were measured on device (New Arch, Expo Go 57)
+and every one lost the same race — nothing running in JavaScript can win or veto the
+touch arbitration between the two nested pagers:
+
+1. RNGH `waitFor` / `blocksExternalGesture` on pager-view — not honoured (child or
+   ancestor geometry; extreme thresholds changed nothing, twice).
+2. RNGH one-sided `simultaneousWithExternalGesture` — the vertical pager's native
+   handler cancelled the pan at touch-down (began→died ≤1ms, 16/16).
+3. RNGH `manualActivation` — `onTouchesMove` never delivered on this stack.
+4. PanResponder ownership — capture claims succeed, but `onShouldBlockNativeResponder`
+   is a no-op on Fabric; the vertical pager hijacked 1–26ms after every claim (15/15).
+5. JS freeze-on-claim via `setScrollEnabled` — loses the race by 2–19ms.
+
+Owner constraints, unchanged: Instagram-grade feel, finger-follow on both axes, no
+snap-on-release recognition, no tab-tap-only navigation, no UI/UX change.
+
+**Reconnaissance: where the decision is actually made.** Fetched and read pager-view
+8.0.2's Android source (nine files). The steal is decided in ONE file,
+`NestedScrollableHost.kt`, lines 70–97: the wrapper around the vertical SegmentPager
+finds the horizontal TabPager as its parent, blocks the parent on finger-down, then on
+the first movement past the slop distance decides direction (horizontal counted at half
+weight, so "vertical-ish" ≈ |dy| > 0.5·|dx|). If vertical-ish, it UNBLOCKS the parent
+on the assumption that a perpendicular gesture is of no interest to it — but the parent
+(Android's paging list) claims any touch that travels far enough sideways, with no angle
+test. That mismatch is the bug the experiments predicted.
+
+**Decision (owner): Strategy A — angle test at the claim, as a native patch.** In the
+"perpendicular" branch, when the parent is horizontal and vertical travel dominates by a
+ratio k (measured comfort zone 1.7–2.0 ≈ 30° boundary), KEEP the parent blocked. The
+block flag is native and synchronous and Android resets it when the finger lifts; no
+`setUserInputEnabled` trick needed. Flat swipes (0–20°) take the existing "parallel"
+path untouched. Planned refinement: latch the decision at the first slop crossing so a
+gesture is judged once (a steep start that bends flat cannot hand off mid-gesture).
+Strategy B (harden the commit: fling velocity / travel) was found NOT to live in
+pager-view — those constants are inside Android's ViewPager2/RecyclerView library — so
+it is no longer a two-liner and is dropped as the fallback of first resort.
+
+**Development-build setup (this commit).** Patched native code cannot run in Expo Go,
+so the app moves to an EAS development build — already on the roadmap because Google
+sign-in needs one too. Done today, in `apps/mobile`: `expo-dev-client` installed
+(`~57.0.18`); Android package name set to `com.quickread.app` (owner choice; permanent
+once published); EAS project created and linked (`extra.eas.projectId` in
+app.config.js — the CLI cannot write into a `.js` config, so it was added by hand);
+`eas.json` generated with the default profiles (development = dev client, internal
+distribution → installable APK); `patch-package` added with a `postinstall` hook so the
+coming patch re-applies after every `npm install`, locally and inside the EAS build
+(verified: hook runs, "No patch files found" as expected for now).
+
+**Recorded, not fixed:** `npm audit` reports 10 moderate vulnerabilities in the mobile
+tree; pre-existing, unchanged by today's installs, do not run `audit fix --force`.
+
+Next: write the patch (Stage 3), first EAS development build, on-device test with the
+DEBUG_LOGS angle logging, tune k, then ADR + REGRESSION watch-item 10 closure.
+
+
 ## 2026-08-31 — SDK 57 merged to main: full regression sweep passed, every perf metric improved
 
 **The gate.** docs/REGRESSION.md, top to bottom, on the SDK-57 build — ~50 checks across

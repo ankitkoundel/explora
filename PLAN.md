@@ -1,6 +1,6 @@
 # PLAN.md — Explora Master Plan
 
-> **STATUS (2026-08-25):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A–2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Bookmarks ✅ · Bulk upload on the registry ✅ · Admin bulk page on shared registry ✅ · Mobile zero-loading Layers 1–2 ✅ (ADR-009: disk hydration + boot warm-up; empty-flash, dead skeleton, white overlay and filter-blind preloads all fixed). Perf instrumentation ✅ + windowed pager rendering ✅ (20-item segment mounts 447–539ms → 129–161ms, measured). Perf dashboard Stage 1 ✅ (recorder banked; UI deferred to launch prep, ADR-011). Zero-loading Layer 4 ✅ — micro-thumbnails shipped end to end (ADR-010 implemented, 86/86 images thumbed, backfill idempotent). Diagonal-swipe steal mitigated via gestureBus (watch-item: REGRESSION 10 — escalation path recorded if it recurs). Zero-loading Layer 3 ✅ (ADR-012: dim + touch-block, survives remounts, late-response race fixed, SLOW_API_MS dev tool added) — THE ZERO-LOADING PLAN (ADR-009) IS COMPLETE, all four layers shipped. Offline state ✅ (REGRESSION 9 resolved 2026-08-29). Shared-registry collapse ✅ (ADR-013: generated from engine/registry.js, predev hooks, --check proof — the 2026-08-19 known-duplication note is retired). Indexes ✅ (filtered-feed tiebreaker + registry-driven dedupe index; sync-indexes.js reconciles and detects drift). Login-path drift decided ✅ · Cache headers ✅ (30s lists / 120s details / 60s meta, SWR windows, admin never cached) — **PHASE 3 COMPLETE. SDK 57 MERGED 2026-08-31.** Launch prep, in this order:
+> **STATUS (2026-08-25):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (2A–2D ✅) · Navigation audit ✅ · Read More ✅ · Preload loop ✅ · Filter indicator ✅ · Bookmarks ✅ · Bulk upload on the registry ✅ · Admin bulk page on shared registry ✅ · Mobile zero-loading Layers 1–2 ✅ (ADR-009: disk hydration + boot warm-up; empty-flash, dead skeleton, white overlay and filter-blind preloads all fixed). Perf instrumentation ✅ + windowed pager rendering ✅ (20-item segment mounts 447–539ms → 129–161ms, measured). Perf dashboard Stage 1 ✅ (recorder banked; UI deferred to launch prep, ADR-011). Zero-loading Layer 4 ✅ — micro-thumbnails shipped end to end (ADR-010 implemented, 86/86 images thumbed, backfill idempotent). Diagonal-swipe steal mitigated via gestureBus (watch-item: REGRESSION 10 — escalation path recorded if it recurs). Zero-loading Layer 3 ✅ (ADR-012: dim + touch-block, survives remounts, late-response race fixed, SLOW_API_MS dev tool added) — THE ZERO-LOADING PLAN (ADR-009) IS COMPLETE, all four layers shipped. Offline state ✅ (REGRESSION 9 resolved 2026-08-29). Shared-registry collapse ✅ (ADR-013: generated from engine/registry.js, predev hooks, --check proof — the 2026-08-19 known-duplication note is retired). Indexes ✅ (filtered-feed tiebreaker + registry-driven dedupe index; sync-indexes.js reconciles and detects drift). Login-path drift decided ✅ · Cache headers ✅ (30s lists / 120s details / 60s meta, SWR windows, admin never cached) — **PHASE 3 COMPLETE. SDK 57 MERGED 2026-08-31. DEV-BUILD SETUP DONE 2026-09-02 (EAS; the app can now run patched native code — Expo Go remains usable until the patch lands).** Launch prep, in this order:
   1. ✅ **Expo SDK 53 → 57 upgrade — MERGED 2026-08-31** (branch `sdk-57-upgrade`,
      rollback anchor tag `pre-sdk57`). Full regression sweep passed; perf comparison on
      the same device: every metric improved (heavy-segment mounts −33% to −52%, cold
@@ -26,9 +26,18 @@
      post-merge queue
 
 **POST-MERGE QUEUE (from the 2026-08-31 sweep), in suggested order:**
-  A. **Angle-aware gesture layer on the horizontal pager** — watch-item 10 recurred
-     on SDK 57; gestureBus cannot win the first-touch race. Structural, scoped
-     deliberately.
+  A. **Diagonal-swipe steal — native patch to react-native-pager-view (IN PROGRESS,
+     2026-09-02).** Watch-item 10 recurred on SDK 57. Every JS-side approach is dead
+     (five measured on device, parked on branch `gesture-experiments`, listed in
+     CHANGELOG 2026-09-02): nothing in JS can win the native arbitration. Decision is
+     made in `NestedScrollableHost.kt` (pager-view 8.0.2 Android), so the fix goes
+     there via patch-package — Strategy A: keep the horizontal parent blocked when
+     vertical travel dominates by ratio k (start 1.7–2.0), latched per gesture.
+     Requires an EAS development build (setup DONE 2026-09-02: expo-dev-client,
+     package `com.quickread.app`, EAS project linked, eas.json, patch-package hook).
+     Remaining: write patch → first dev build → on-device test → tune k → ADR +
+     REGRESSION 10 closure. Note: a native constant means one rebuild per k change,
+     so pick k from the measured data first.
   B. **Layer 3 follow-up pair** — stale dim + failed fetch → show the offline state
      instead of holding another filter's cards forever; and
      `needsOffscreenAlphaCompositing` on the dimmed card so pills mask the image

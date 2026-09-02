@@ -27,7 +27,17 @@ module.exports = {
   scheme: "quickread",
   version: "1.0.0",
 
+  // Android identity - required by EAS Build. Permanent once published.
+  android: {
+    package: "com.quickread.app",
+  },
+
   extra: {
+    // EAS Build project link (created by "eas build:configure").
+    eas: {
+      projectId: "017fc3b4-d045-465f-b11e-a3b352afb3d2",
+    },
+
     // Backend base URL
     API_BASE: process.env.API_BASE || "http://localhost:5000",
 

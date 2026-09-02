@@ -10,7 +10,8 @@
     "android": "cross-env API_BASE=http://10.0.2.2:5000 expo start --android",
     "ios": "cross-env API_BASE=http://localhost:5000 expo start --ios",
     "web": "cross-env API_BASE=http://localhost:5000 expo start --web",
-    "start:lan": "cross-env API_BASE=http://192.168.0.100:5000 expo start --tunnel"
+    "start:lan": "cross-env API_BASE=http://192.168.0.100:5000 expo start --tunnel",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -20,6 +21,7 @@
     "expo": "^57.0.0",
     "expo-asset": "~57.0.15",
     "expo-constants": "~57.0.16",
+    "expo-dev-client": "~57.0.18",
     "expo-font": "~57.0.2",
     "expo-image": "~57.0.3",
     "react": "19.2.3",
@@ -30,6 +32,7 @@
   "devDependencies": {
     "babel-plugin-transform-remove-console": "^6.9.4",
     "babel-preset-expo": "~57.0.0",
-    "cross-env": "^7.0.3"
+    "cross-env": "^7.0.3",
+    "patch-package": "^8.0.0"
   }
 }
