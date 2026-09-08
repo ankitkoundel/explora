@@ -1,0 +1,85 @@
+diff --git a/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/NestedScrollableHost.kt b/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/NestedScrollableHost.kt
+index 87b58d0..099c69e 100644
+--- a/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/NestedScrollableHost.kt
++++ b/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/NestedScrollableHost.kt
+@@ -19,6 +19,15 @@ import kotlin.math.sign
+  *
+  * This solution has limitations when using multiple levels of nested scrollable elements
+  * (e.g. a horizontal RecyclerView in a vertical RecyclerView in a horizontal ViewPager2).
++ *
++ * QUICKREAD PATCH (patch-package, Strategy A — angle test at the claim):
++ * Upstream unblocks the parent ViewPager2 after the first slop crossing in EVERY case, and a
++ * horizontal ViewPager2 then claims any touch that travels far enough sideways (distance only,
++ * no angle test). Result: steep diagonal swipes on a vertical pager nested inside a horizontal
++ * one were stolen as page changes. This patch judges the gesture ONCE, at the first slop
++ * crossing: the horizontal parent may intercept only when horizontal travel dominates vertical
++ * travel by HORIZONTAL_DOMINANCE_RATIO; otherwise the parent stays blocked for the rest of the
++ * gesture. Android clears the block itself on UP/CANCEL. Vertical-parent behaviour is unchanged.
+  */
+ class NestedScrollableHost : FrameLayout {
+   constructor(context: Context) : super(context)
+@@ -29,6 +38,11 @@ class NestedScrollableHost : FrameLayout {
+   private var initialX = 0f
+   private var initialY = 0f
+   private var nativeGestureStarted: Boolean = false
++
++  // QUICKREAD PATCH: per-gesture, decided once at the first slop crossing.
++  private var directionDecided: Boolean = false
++  private var parentMayIntercept: Boolean = false
++
+   private val parentViewPager: ViewPager2?
+     get() {
+       var v: View? = parent as? View
+@@ -64,6 +78,9 @@ class NestedScrollableHost : FrameLayout {
+     if (e.action == MotionEvent.ACTION_DOWN) {
+       initialX = e.x
+       initialY = e.y
++      // QUICKREAD PATCH: new gesture, forget the previous verdict.
++      directionDecided = false
++      parentMayIntercept = false
+       if (orientation != null) {
+         parent.requestDisallowInterceptTouchEvent(true)
+       }
+@@ -81,6 +98,26 @@ class NestedScrollableHost : FrameLayout {
+         nativeGestureStarted = true
+ 
+         if (orientation == null) return
++
++        if (isVpHorizontal) {
++          // QUICKREAD PATCH: angle test at the claim, latched for the whole gesture.
++          if (!directionDecided) {
++            directionDecided = true
++            parentMayIntercept =
++              dx.absoluteValue > HORIZONTAL_DOMINANCE_RATIO * dy.absoluteValue
++          }
++          if (parentMayIntercept) {
++            // Clearly horizontal: behave exactly as upstream's "parallel" branch —
++            // let the parent intercept unless the child itself can scroll that way.
++            parent.requestDisallowInterceptTouchEvent(canChildScroll(orientation, dx))
++          } else {
++            // Not clearly horizontal: the parent stays blocked for this gesture.
++            parent.requestDisallowInterceptTouchEvent(true)
++          }
++          return
++        }
++
++        // Vertical parent: upstream behaviour, unchanged.
+         if (isVpHorizontal == (scaledDy > scaledDx)) {
+           // Gesture is perpendicular, allow all parents to intercept
+           parent.requestDisallowInterceptTouchEvent(false)
+@@ -107,4 +144,15 @@ class NestedScrollableHost : FrameLayout {
+     }
+     return super.onTouchEvent(e)
+   }
++
++  companion object {
++    /**
++     * QUICKREAD PATCH tuning constant. The horizontal parent may claim a gesture only when
++     * |dx| > RATIO * |dy| at the first slop crossing. 1.7 ≈ a swipe within 30° of flat.
++     * Measured on the owner's device: flat swipes run 0–20°, complaint zone 30–45°.
++     * Raise to make horizontal paging stricter (fewer steals, needs flatter swipes);
++     * lower to make it more permissive.
++     */
++    private const val HORIZONTAL_DOMINANCE_RATIO = 1.7f
++  }
+ }

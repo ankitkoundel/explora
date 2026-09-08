@@ -1,5 +1,37 @@
 # CHANGELOG
 
+## 2026-09-08 — Diagonal-swipe steal FIXED: native patch to react-native-pager-view (ADR-015)
+
+**The patch.** `apps/mobile/patches/react-native-pager-view+8.0.2.patch` (patch-package,
+applied by the `postinstall` hook locally and inside EAS builds) rewrites the decision
+in `NestedScrollableHost.kt`: when the vertical SegmentPager sits inside the horizontal
+TabPager, the horizontal parent may claim a gesture only if horizontal travel exceeds
+`HORIZONTAL_DOMINANCE_RATIO` (1.7 ≈ within 30° of flat) × vertical travel, judged ONCE
+at the first slop crossing and latched for that gesture; otherwise the parent stays
+blocked and the vertical pager keeps the touch. Upstream unblocked the parent in every
+case and Android then claimed on sideways distance alone. Flat swipes take upstream's
+unchanged path; vertical-parent behaviour untouched. ~48 changed lines, one tuning
+constant. Full reasoning and the five permanently-dead JS approaches: ADR-015.
+
+**Verification (owner's device, first EAS development build, k = 1.7).** Compiled
+first try. Owner verdict: "looked and felt fine" — finger-follow intact on both axes.
+Paging log: a 7-page vertical run inside News and back with zero stray segment
+changes; a rapid horizontal hop across all six segments and back with every flick
+landing. No angle-count instrument was used, so REGRESSION watch-item 10 is marked
+FIXED with a standing re-verify on every pager-view/SDK bump (the patch targets a
+third-party file), and a new "Nested-pager gesture" check block was added.
+
+**Workflow change.** The phone now runs the QuickRead development build; Expo Go cannot
+run patched native code. Rebuild only when native code changes; JS still hot-reloads.
+README run step, REGRESSION dev-environment notes updated. First-run trap recorded: a
+dev server started from `apps/mobile` leaves the backend down and every API call fails
+with "Network Error" while the bundle loads fine — start from the root.
+
+**Queue:** post-merge item A done. Next: B (failed-fetch-while-stale → offline state;
+`needsOffscreenAlphaCompositing` on the dimmed card) and C (bottom bar closes the
+profile sheet), then the product decisions pending in PLAN.
+
+
 ## 2026-09-02 — Diagonal-swipe steal: JS-side fixes proven dead, native patch chosen, development-build setup (checkpoint)
 
 **Where the day started.** Post-merge queue item A. One full day of JS-side

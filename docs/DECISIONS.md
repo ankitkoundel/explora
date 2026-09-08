@@ -159,3 +159,34 @@
   be an unwanted change. Readers' favourites drift leftward on their own.
 - **Consequence for verification:** reorders are verified via the `/api/v1/segments`
   JSON, not the tab strip on a heavily-used device — the strip is expected to differ.
+
+## ADR-015 (2026-09-08): the diagonal-swipe steal is fixed in native code (patch-package on react-native-pager-view), not in JS
+- **Decision (owner):** `apps/mobile/patches/react-native-pager-view+8.0.2.patch`
+  changes `NestedScrollableHost.kt` so that, when a vertical pager sits inside a
+  horizontal one, the horizontal parent may claim a gesture only if horizontal travel
+  exceeds `HORIZONTAL_DOMINANCE_RATIO` (1.7 ≈ within 30° of flat) × vertical travel,
+  judged once at the first slop crossing and latched for that gesture. Otherwise the
+  parent stays blocked and the vertical pager keeps the touch. Android clears the
+  block on finger-up. Flat swipes follow upstream's unchanged "parallel" path.
+- **Why native:** upstream unblocks the parent after the first slop crossing in every
+  case, and Android's paging list then claims on horizontal distance alone — no angle
+  test. Five JS-side approaches (RNGH waitFor/blocksExternalGesture, one-sided
+  simultaneousWithExternalGesture, manualActivation, PanResponder ownership,
+  freeze-on-claim via setScrollEnabled) were measured dead on device: every one lost
+  the arbitration by 1–26ms because the decision is made in native code before JS
+  can act. Recorded permanently in CHANGELOG 2026-09-02; branch `gesture-experiments`
+  holds the logs. Do not retry variants of these.
+- **Rejected: Strategy B (harden the commit — fling velocity / snap distance).** Those
+  constants live in androidx ViewPager2/RecyclerView, not in pager-view, so it is not a
+  small patch; and it changes feel (stolen gestures would still start, then snap back).
+- **Owner constraints honoured:** Instagram-grade feel, finger-follow on both axes, no
+  snap-on-release recognition, no tab-tap-only navigation, no UI/UX change.
+- **Consequences:** (1) the app needs an EAS development build; Expo Go cannot run it.
+  (2) `patch-package` runs from `postinstall`; a pager-view or SDK bump can make the
+  patch fail to apply — the install will error loudly, and the Kotlin file must be
+  re-read and the patch re-derived. (3) k is a compiled constant: every change is a
+  cloud rebuild, so it was chosen from measured thumb data (flat swipes 0–20°,
+  complaint zone 30–45°) rather than tuned blind. (4) Verification was by feel plus
+  the paging log (long vertical runs with zero stray segment changes; rapid horizontal
+  hops all landing), not by an angle-count instrument — REGRESSION watch-item 10 is
+  therefore "fixed, re-verify on every pager-view/SDK bump", not closed forever.

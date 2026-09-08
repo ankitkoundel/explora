@@ -26,8 +26,10 @@ Fast, lightweight content-discovery app. Monorepo with three parts:
    (`npm run dev:debug` = same with full mobile logging).
    Individually: `npm run backend` / `npm run admin` / `npm run mobile`.
 7. Backend: http://localhost:5000/health → admin: http://localhost:3000 (login
-   with your admin credentials) → mobile: open in Expo Go (SDK 53 build) via
-   recents or exp://<your-LAN-IP>:8081.
+   with your admin credentials) → mobile: open the **QuickRead development
+   build** (install the APK from the EAS build page, see REGRESSION.md
+   dev-environment notes) and connect to http://<your-LAN-IP>:8081. Expo Go can
+   no longer run the app: it carries a patched native module (ADR-015).
 
 ## Project status
 

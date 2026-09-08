@@ -69,7 +69,7 @@ that no longer exists.
 - [ ] Backend console shows structured pino lines for the import, not raw
       console.log output
 
-## Mobile app (Expo)
+## Mobile app (QuickRead development build — Expo Go cannot run the app since ADR-015)
 
 - [ ] Home / categories screen loads
 - [ ] All six segments show content
@@ -105,6 +105,17 @@ that no longer exists.
 - [ ] Dev build: `[Perf] data <segment> memory-mount` for News/Tell Me Why stays
       well under ~200ms on a warm cache (was 447–539ms before windowing; a
       return to that range means every card is mounting again)
+
+## Nested-pager gesture (ADR-015, added 2026-09-08)
+
+- [ ] `npm install` in `apps/mobile` prints `patch-package … Applying patches …
+      react-native-pager-view@8.0.2 ✔` (a failed apply is a hard error — stop)
+- [ ] In News, 20 vertical swipes leaning 30–45° off straight-down: cards move,
+      segment never changes (0 steals)
+- [ ] 20 normal short fast horizontal flicks, both directions: every one changes
+      segment (0 failures) — this is the "is k too strict" check
+- [ ] Vertical swipes still follow the finger (no snap-on-release feel)
+- [ ] Rapid horizontal hop across all six segments and back lands every time
 
 ## Cache headers (added 2026-08-30)
 
@@ -194,8 +205,18 @@ but makes unthrottled verification meaningless.
   lag an SDK or more).
 - `Web Bundling failed … react-native-web` in Metro is harmless noise caused by
   opening the :8081 address in a desktop browser; web is not a target.
-- Under `concurrently`, Metro never prints a QR code — use Expo Go's manual URL
-  `exp://<PC-IP>:8081`.
+- Under `concurrently`, Metro never prints a QR code — in the dev build tap
+  "Enter URL manually" and use `http://<PC-IP>:8081`.
+- **Development build (since 2026-09-08):** the phone runs the QuickRead dev
+  build, not Expo Go. Build: `cd apps/mobile; npx eas build --profile development
+  --platform android` (cloud, ~10–20 min, needs `eas login`); install the APK
+  from the build page link on the phone. Rebuild ONLY when native code changes
+  (a dependency with native code, the pager-view patch, app.config.js native
+  fields); JS changes still hot-reload from `npm run dev`. Package name
+  `com.quickread.app`, EAS project `@ankitkoundel/quickread`, keystore held by EAS.
+- "Network Error" on every API call while the JS bundle loads fine = the
+  backend is not running (dev server started from `apps/mobile` instead of the
+  root). Start from the root; content always comes from the backend.
 
 ## Cleanup after running
 
@@ -295,10 +316,14 @@ built halfway and never connected end to end. None was caused by 2D.
     never touch `profileOpen`; their effects happen under the open sheet.
     Pre-existing; two-line fix.
 
-10. **Diagonal-swipe steal — RECURRED on SDK 57, ESCALATED.** The gestureBus
-    mitigation cannot win the first-touch race, as its file predicted; pager-view
-    8 did not change the arbitration. Next step, now scheduled: an angle-aware
-    gesture layer on TabPager's horizontal pager.
+10. **~~Diagonal-swipe steal~~ — FIXED 2026-09-08 (ADR-015, native patch).**
+    Re-verify with the "Nested-pager gesture" checks on EVERY pager-view or
+    Expo SDK bump: the fix is a patch-package patch on pager-view's
+    `NestedScrollableHost.kt`, and a bump can silently change that file.
+    History: gestureBus mitigation 2026-08-26 (could not win the first-touch
+    race); recurred on SDK 57; five JS-side approaches measured dead
+    (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
+    decision is made.
 
 8. **The admin API client gives up after 60 seconds.** `admin/src/api/client.js`
    sets `timeout: 60000`. A large import — roughly 40+ rows, each needing an
