@@ -27,6 +27,11 @@ README run step, REGRESSION dev-environment notes updated. First-run trap record
 dev server started from `apps/mobile` leaves the backend down and every API call fails
 with "Network Error" while the bundle loads fine — start from the root.
 
+**Follow-up (same day, second commit):** `.gitattributes` pins `*.patch` to LF. Git had
+warned it would convert the patch file to CRLF on the next checkout; a CRLF patch no
+longer matches the LF Kotlin source and `patch-package` fails with "hunk failed" —
+which would break `npm install` on any fresh clone, including a clean EAS build.
+
 **Queue:** post-merge item A done. Next: B (failed-fetch-while-stale → offline state;
 `needsOffscreenAlphaCompositing` on the dimmed card) and C (bottom bar closes the
 profile sheet), then the product decisions pending in PLAN.

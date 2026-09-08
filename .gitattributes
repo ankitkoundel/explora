@@ -3,3 +3,7 @@
 *.webp binary
 *.jpg binary
 *.ico binary
+
+# patch-package patches must keep LF line endings: a CRLF patch no longer matches
+# the LF source files in node_modules and "npm install" fails with "hunk failed".
+*.patch text eol=lf
