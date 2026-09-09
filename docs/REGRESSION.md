@@ -304,13 +304,14 @@ built halfway and never connected end to end. None was caused by 2D.
     with `dev:debug` swipe dt for a spike at the boundary before fixing; fix
     would reset only when the SET changes, not when it grows.
 
-12. **Stale dim never resolves offline + translucent pills.** Under a filter
-    with the network down, Layer 3 holds another filter's cards dimmed forever
-    (only the pill's × escapes), and Android applies the 60% dim per child so
-    the pills over the image become see-through. Fix pair: when a fetch FAILS
-    while stale, show the offline state instead; add
-    `needsOffscreenAlphaCompositing` to the dimmed container. Owner: the pills
-    must mask the image as on a normal screen.
+12. **~~Stale dim never resolves offline + translucent pills~~ — FIXED 2026-09-09.**
+    Fetch failure while stale drops the stale cards → offline state (verified on
+    device). `needsOffscreenAlphaCompositing={stale}` on the dimmed container
+    (applied; not visually confirmed — the dim is too brief on LAN). Check: clear
+    the dev build's storage, pick filter A, airplane mode on, pick never-used
+    filter B → "Can't connect / Try again", never a frozen dim; airplane off,
+    Try again → B's cards. Pills-over-image check needs `SLOW_API_MS=1500` +
+    backend restart + a never-used filter.
 
 11. **~~Bottom bar does not close the profile sheet~~ — FIXED 2026-09-09.** `goHome`
     and the bottom-bar search handler (`goCategories`, replacing a bare `go(0)`)

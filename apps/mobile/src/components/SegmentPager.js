@@ -416,8 +416,14 @@ export default function SegmentPager({
     // filter's cards are visibly dimmed AND touch-dead — a reader can never
     // act on content that belongs to the filter they just left. On the warm
     // path the swap is same-frame and this state never gets a frame to paint.
+    // needsOffscreenAlphaCompositing (REGRESSION 12, 2026-09-09): Android
+    // applies a parent's opacity to each child separately, so the pills over
+    // the image turned see-through at 60%. Flattening the subtree first dims
+    // it as one layer and the pills mask the image as on a normal screen.
+    // Only while stale — it costs an offscreen buffer.
     <View
       pointerEvents={stale ? "none" : "auto"}
+      needsOffscreenAlphaCompositing={stale}
       style={{
         flex: 1,
         paddingTop: TOP_SAFE_PAD,

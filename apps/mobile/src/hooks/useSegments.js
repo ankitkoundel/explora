@@ -270,6 +270,8 @@ export function useSegments(segmentKey, rawParams = {}) {
   // touch-blocked, until the new set lands — a filter switch is never a blank.
   // `stale` is true exactly while displayed items belong to a previous key.
   const [stale, setStale] = useState(() => mountStaleRef.current);
+  const staleRef = useRef(stale); // live mirror for the fetch's error path
+  staleRef.current = stale;
   const itemsRef = useRef(items);
   itemsRef.current = items;
   // Live mirror of the current key, for the late-response guard below.
@@ -339,8 +341,24 @@ export function useSegments(segmentKey, rawParams = {}) {
       writeDisk(cacheKey, entry);
       rememberShown(entry);
     } catch (e) {
+      // Same late-response guard as the success path: a failure belonging to
+      // an abandoned key must not touch the newer key's screen.
+      if (cacheKeyRef.current !== cacheKey) return;
       setError(e);
       warn("useSegments", "Load failed", e?.message || e);
+      // LAYER 3 FOLLOW-UP (REGRESSION 12, 2026-09-09): if the cards on screen
+      // are STALE — they belong to the filter the reader just left — and the
+      // fetch for the new filter has failed, holding them dimmed forever is a
+      // dead end (only the pill's × escapes). Drop them so the consumer's
+      // empty-with-error branch shows the offline state with "Try again".
+      // Content that is NOT stale stays put: a failed background refresh of
+      // the reader's own cards must never interrupt them.
+      if (staleRef.current) {
+        setItems([]);
+        setStale(false);
+        cursorRef.current = null;
+        log("useSegments", `Stale + fetch failed -> offline state for ${cacheKey}`);
+      }
     } finally {
       setLoading(false);
       setSettled(true);

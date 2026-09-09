@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## 2026-09-09 — Layer 3 follow-up pair: stale + failed fetch → offline state; pills mask the image (queue item B)
+
+**B1 — `useSegments.js`.** In `fetchFirstPage`'s error path: if the cards on screen are
+STALE (they belong to the filter the reader just left) and the fetch for the new filter
+failed, drop them and clear `stale` so SegmentPager's existing empty-with-error branch
+shows "Can't connect / Try again" — instead of holding another filter's cards dimmed
+and touch-dead forever. The late-response guard from the success path now covers the
+error path too (a failure from an abandoned key cannot touch the newer key's screen).
+Non-stale content is untouched: a failed background refresh of the reader's own cards
+still never interrupts them. Verified on device: filter switch offline → offline state
+with Try again.
+
+**B2 — `SegmentPager.js`.** `needsOffscreenAlphaCompositing={stale}` on the dimmed
+container. Android applies a parent's opacity per child, which made the pills over the
+image see-through at 60%; flattening the subtree dims it as one layer. Only while stale
+(offscreen buffer cost). Recorded as applied, not visually confirmed: on the LAN backend
+the dim lasts too few frames to inspect, and with a disk-cached filter it never paints
+at all. Owner closed the item on B1's evidence.
+
+**Test note for the record.** The stale dim appears only for a filter the phone has
+never fetched — the per-filter disk cache survives restarts, so any previously used
+filter swaps in same-frame. To see it: clear the dev build's storage, or pick a
+never-used filter. `SLOW_API_MS` is real (`apps/backend/server.js`) but needs a backend
+restart after editing `.env`. JS-only — no rebuild.
+
+
 ## 2026-09-09 — Bottom bar closes the profile sheet (queue item C)
 
 `TabPager.js`: `goHome` now also calls `setProfileOpen(false)`, and the bottom bar's

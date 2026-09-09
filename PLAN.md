@@ -31,10 +31,10 @@
      when |dx| > 1.7·|dy| at the first slop crossing, latched per gesture. Verified by
      feel + paging log on the first EAS development build. Standing rule: re-run the
      REGRESSION "Nested-pager gesture" block on every pager-view/SDK bump.
-  B. **Layer 3 follow-up pair** — stale dim + failed fetch → show the offline state
-     instead of holding another filter's cards forever; and
-     `needsOffscreenAlphaCompositing` on the dimmed card so pills mask the image
-     (owner: current translucency "doesn't look good"). REGRESSION 12.
+  B. ~~**Layer 3 follow-up pair**~~ — DONE 2026-09-09. Stale + failed fetch now
+     drops the stale cards → offline state (verified); `needsOffscreenAlphaCompositing`
+     on the dimmed container (applied, not visually confirmed — see CHANGELOG).
+     REGRESSION 12.
   C. ~~**Bottom bar closes the profile sheet**~~ — DONE 2026-09-09. `goHome` and the
      bottom-bar search handler (`goCategories`) clear `profileOpen`. REGRESSION 11.
   D. **Pull-to-refresh without remounting the pager** (image blink). REGRESSION 14.
