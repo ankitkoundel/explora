@@ -35,7 +35,8 @@
      instead of holding another filter's cards forever; and
      `needsOffscreenAlphaCompositing` on the dimmed card so pills mask the image
      (owner: current translucency "doesn't look good"). REGRESSION 12.
-  C. **Bottom bar closes the profile sheet** — two lines. REGRESSION 11.
+  C. ~~**Bottom bar closes the profile sheet**~~ — DONE 2026-09-09. `goHome` and the
+     bottom-bar search handler (`goCategories`) clear `profileOpen`. REGRESSION 11.
   D. **Pull-to-refresh without remounting the pager** (image blink). REGRESSION 14.
   E. **Load-more stickiness** — measure first (dev:debug swipe dt at the boundary),
      then reset the windowing set only when the SET changes. REGRESSION 13.

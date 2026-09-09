@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-09-09 — Bottom bar closes the profile sheet (queue item C)
+
+`TabPager.js`: `goHome` now also calls `setProfileOpen(false)`, and the bottom bar's
+search button calls a new `goCategories` (close sheet, `go(0)`) instead of a bare
+`go(0)`. Before, tapping home or search with the sheet open navigated underneath it and
+left the user looking at a covered screen. The user button's toggle and the back-ladder
+rung that closes the sheet are unchanged. Note for the record: the handoff named
+`openSearch` as the second handler, but that is the Categories-page overlay opener; the
+bottom-bar search button is `go(0)`, so that is what changed. Tested on device: home
+and search each close the sheet and land where expected; user toggle and back button
+behave as before. JS-only — no rebuild.
+
+
 ## 2026-09-08 — Diagonal-swipe steal FIXED: native patch to react-native-pager-view (ADR-015)
 
 **The patch.** `apps/mobile/patches/react-native-pager-view+8.0.2.patch` (patch-package,

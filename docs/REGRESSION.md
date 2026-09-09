@@ -312,9 +312,10 @@ built halfway and never connected end to end. None was caused by 2D.
     `needsOffscreenAlphaCompositing` to the dimmed container. Owner: the pills
     must mask the image as on a normal screen.
 
-11. **Bottom bar does not close the profile sheet.** `goHome` / `openSearch`
-    never touch `profileOpen`; their effects happen under the open sheet.
-    Pre-existing; two-line fix.
+11. **~~Bottom bar does not close the profile sheet~~ — FIXED 2026-09-09.** `goHome`
+    and the bottom-bar search handler (`goCategories`, replacing a bare `go(0)`)
+    now clear `profileOpen`. Check: open the sheet, tap home → closes; open,
+    tap search → closes on Categories; user toggle and back button unchanged.
 
 10. **~~Diagonal-swipe steal~~ — FIXED 2026-09-08 (ADR-015, native patch).**
     Re-verify with the "Nested-pager gesture" checks on EVERY pager-view or

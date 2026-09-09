@@ -607,8 +607,16 @@ function TabPagerImpl() {
       log("NAV", "home → leaving saved mode");
       setSavedMode(false);
     }
+    // Bottom bar always closes the profile sheet (queue item C, 2026-09-08):
+    // navigating while the sheet stays open left the user on a covered screen.
+    setProfileOpen(false);
     go(1);
   }, [category, savedMode, go]);
+
+  const goCategories = useCallback(() => {
+    setProfileOpen(false);
+    go(0);
+  }, [go]);
 
   // Back handling (search & resume)
   const isCategories = index === 0;
@@ -854,7 +862,7 @@ function TabPagerImpl() {
       {/* bottom ribbon */}
       <View style={styles.navSafe}>
         <View style={styles.navBar}>
-          <Pressable onPress={() => go(0)} style={styles.navBtn} hitSlop={10}>
+          <Pressable onPress={goCategories} style={styles.navBtn} hitSlop={10}>
             <Feather name="search" size={22} color={isCategories ? "#fff" : "#8e8e8e"} />
           </Pressable>
           <Pressable onPress={goHome} style={styles.navBtn} hitSlop={10}>
