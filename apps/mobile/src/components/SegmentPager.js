@@ -94,8 +94,6 @@ export default function SegmentPager({
   // never exceeds the old render-everything behaviour); the set resets when
   // the data array itself is replaced.
   const renderedRef = useRef(new Set());
-  const [localItems, setLocalItems] = useState([]);
-  const [pagerKey, setPagerKey] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   // The white overlay (overlayAnim) that lived here is GONE (2026-08-25). It
   // was the loading indicator from before the skeleton worked: a full-screen
@@ -106,23 +104,16 @@ export default function SegmentPager({
   // defeating stale-while-revalidate entirely. The `settled` skeleton now owns
   // the only genuinely-empty state; nothing may cover content that exists.
 
-  const data = useMemo(
-    () => (localItems.length ? localItems : items || []),
-    [items, localItems]
-  );
+  // `data` is the hook's items, full stop (2026-09-09). A per-screen local
+  // shuffle used to shadow it for every section except News; it fetched
+  // nothing and lived only in this screen, so leaving the section far enough
+  // for it to unmount brought the cache's original order back. The shuffle
+  // now lives in the hook and is applied to the fetched list before caching
+  // (see handleRefresh).
+  const data = useMemo(() => items || [], [items]);
   useEffect(() => {
     renderedRef.current = new Set();
   }, [data]);
-
-  // shuffle util
-  const shuffleArray = (arr) => {
-    const a = [...arr];
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  };
 
   const EXTRA = Constants?.expoConfig?.extra || Constants?.manifest?.extra || {};
   const baseOffscreen = useMemo(() => {
@@ -327,20 +318,19 @@ export default function SegmentPager({
       ` — Manual pull-to-refresh ${segmentKey}`
   );
   setIsRefreshing(true);
+  // No "back to card one" step any more (REGRESSION 14, 2026-09-09). Pull-to-
+  // refresh only exists on card one, so the reader IS on page 0; and with the
+  // pager slots keyed by position (see the render below) a refresh never
+  // moves a native view, so the pager stays on page 0 by itself. The old
+  // `key` bump rebuilt the whole pager (image blink); the interim ref-based
+  // "go to 0" lost to the native pager following a moved view.
   try {
-    if (segmentKey === "news") {
-      await reload();
-    } else {
-      setLocalItems(shuffleArray(items));
-    }
-    // Force PagerView remount so it always starts at page 0
-    setPagerKey((k) => k + 1);
-    setIndex(0);
-    console.log(
-      "[QuickRead][PullRefresh] " +
-        new Date().toISOString() +
-        ` — Forced PagerView reset for ${segmentKey}`
-    );
+    // Every section refetches so newly added articles can appear. News keeps
+    // the server's newest-first order; every other section is timeless, so a
+    // pull there gives a FRESH LIST — the hook shuffles the fetched page and
+    // caches that order, so it sticks when the reader leaves and comes back
+    // (the old per-screen shuffle neither fetched nor survived a remount).
+    await reload({ shuffle: segmentKey !== "news" });
   } catch (err) {
     console.log(
       "[QuickRead][PullRefresh] " +
@@ -416,14 +406,8 @@ export default function SegmentPager({
     // filter's cards are visibly dimmed AND touch-dead — a reader can never
     // act on content that belongs to the filter they just left. On the warm
     // path the swap is same-frame and this state never gets a frame to paint.
-    // needsOffscreenAlphaCompositing (REGRESSION 12, 2026-09-09): Android
-    // applies a parent's opacity to each child separately, so the pills over
-    // the image turned see-through at 60%. Flattening the subtree first dims
-    // it as one layer and the pills mask the image as on a normal screen.
-    // Only while stale — it costs an offscreen buffer.
     <View
       pointerEvents={stale ? "none" : "auto"}
-      needsOffscreenAlphaCompositing={stale}
       style={{
         flex: 1,
         paddingTop: TOP_SAFE_PAD,
@@ -432,7 +416,6 @@ export default function SegmentPager({
       }}
     >
       <PagerView
-        key={pagerKey}
         ref={pagerRef}
         style={{ flex: 1 }}
         initialPage={0}
@@ -461,9 +444,23 @@ export default function SegmentPager({
           const near = Math.abs(i - index) <= offscreenLimit + 1;
           if (near) renderedRef.current.add(i);
           const shouldRender = near || renderedRef.current.has(i);
+          // SLOT KEYED BY POSITION, CARD KEYED BY ARTICLE (REGRESSION 14,
+          // 2026-09-09). The pager's children used to be keyed by article id,
+          // so a pull-to-refresh that reorders the list physically MOVED the
+          // native page views — and the native pager followed the view it was
+          // showing to its new position (observed: "Page 20/20" right after a
+          // pull on card one). With the slot keyed by position nothing moves,
+          // the pager simply stays on page 0 and slot 0 re-renders with the
+          // new first article. The ItemCard keeps an article-id key so it
+          // renews when its article changes (ItemCard holds per-article local
+          // state such as the vote) and stays put when it doesn't — a News
+          // refresh that returns the same items re-renders nothing and the
+          // images never blink. Windowing (renderedRef) is position-based
+          // already, so this is the key it always assumed.
+          const cardKey = String(item._id || item.id || i);
           return (
             <View
-              key={String(item._id || item.id || i)}
+              key={`slot-${i}`}
               style={{ height: usableHeight, width: "100%" }}
             >
               {!shouldRender ? null : i === 0 ? (
@@ -480,13 +477,14 @@ export default function SegmentPager({
                   }
                 >
                   <ItemCard
+                    key={cardKey}
                     item={item}
                     segmentKey={segmentKey}
                     style={pageStyle}
                   />
                 </ScrollView>
               ) : (
-                <ItemCard item={item} segmentKey={segmentKey} style={pageStyle} />
+                <ItemCard key={cardKey} item={item} segmentKey={segmentKey} style={pageStyle} />
               )}
             </View>
           );

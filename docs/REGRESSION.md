@@ -293,10 +293,14 @@ built halfway and never connected end to end. None was caused by 2D.
    only bites users whose disk cache is also empty (first run offline), but it
    still deserves a real offline state.
 
-14. **Pull-to-refresh rebuilds the pager (image blink).** `handleRefresh` bumps
-    `pagerKey` to return to card one, remounting every card; images detach and
-    re-attach, visible as an image-area blink. Pre-existing. Fix: return to card
-    one via the pager ref instead of remounting.
+14. **~~Pull-to-refresh remounts the pager (image blink)~~ — FIXED 2026-09-14.**
+    No `key` bump; pager slots keyed by position, `ItemCard` keyed by article id.
+    Refresh refetches in every section; outside News the fetched page is
+    shuffled and that order is cached. Check: on card one pull in Tell Me Why →
+    different first card, nothing above it, no white flash in the image area;
+    swipe two sections away and back → same shuffled list; News pull → same
+    list, no flash. One-time key-change check: 👍 on card 3 of Tell Me Why,
+    swipe to 5 and back → still on card 3.
 
 13. **Load-more stickiness hypothesis.** One card felt sticky around the
     load-more boundary on SDK 57. Suspect: the windowing `renderedRef` resets on

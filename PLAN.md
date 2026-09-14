@@ -37,7 +37,10 @@
      REGRESSION 12.
   C. ~~**Bottom bar closes the profile sheet**~~ — DONE 2026-09-09. `goHome` and the
      bottom-bar search handler (`goCategories`) clear `profileOpen`. REGRESSION 11.
-  D. **Pull-to-refresh without remounting the pager** (image blink). REGRESSION 14.
+  D. ~~**Pull-to-refresh without remounting the pager**~~ — DONE 2026-09-14. Slots
+     keyed by position, cards by article id; no `key` bump, no blink. Refresh now
+     refetches everywhere; outside News the fetched page is shuffled and the shuffled
+     order is cached (fresh list that sticks). REGRESSION 14.
   E. **Load-more stickiness** — measure first (dev:debug swipe dt at the boundary),
      then reset the windowing set only when the SET changes. REGRESSION 13.
   F. **Admin 60s timeout (gap 8)** — seen live during the sweep: 46s of legitimate

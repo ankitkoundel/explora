@@ -1,5 +1,45 @@
 # CHANGELOG
 
+## 2026-09-14 — Pull-to-refresh without remounting the pager; refresh = refetch + fresh order outside News (queue item D)
+
+**The blink (REGRESSION 14).** `handleRefresh` bumped a `key` on the PagerView, rebuilding
+the whole pager on every pull: every card remounted, every image detached and
+re-attached. Removed. Two things replace it:
+
+1. **Pager slots keyed by position, cards keyed by article.** The slots were keyed by
+   article id, so a refresh that reorders the list physically MOVED the native page
+   views — and the native pager followed the view it was showing to its new position
+   (observed: "Page 20/20" right after a pull on card one; an interim ref-based
+   "go to page 0" lost that race by ~160 ms). With `key="slot-<i>"` nothing moves and
+   the pager stays on page 0 by itself. The `ItemCard` inside each slot keeps an
+   article-id key, so it renews when its article changes (it holds per-article local
+   state such as the vote) and is left alone when it doesn't. Windowing (`renderedRef`)
+   was position-based already. Pull-to-refresh exists only on card one, so the reader
+   is always on page 0 when it fires; no reposition call is needed.
+2. **Refresh semantics, restated by the owner.** News: refetch, newest first. Every
+   other section is timeless, so a pull means a FRESH LIST, not "newest first": the
+   hook now refetches and shuffles the fetched page (`reload({ shuffle: true })`),
+   and the shuffled order is what gets written to the memory and disk caches — so it
+   survives leaving the section far enough for it to unmount. The old per-screen
+   `localItems` shuffle fetched nothing and lived only in the screen, which is why the
+   "default" first card came back after a section change (owner report, 2026-09-09).
+   `useSegments.js`: module-level `shuffleArray`; `fetchFirstPage(opts)` /
+   `reload(opts)` accept `{ shuffle }` and apply it before `setItems` and before caching.
+
+**Verified on device (log 2026-09-14):** each pull in Tell Me Why / Movie Minute /
+Believe / Read Bites hits the server and re-renders a different order; a News pull
+hits the server and re-renders nothing (same list, no image lines, no blink); leaving
+Tell Me Why two sections away and returning shows the shuffled first card, not the
+default.
+
+**Wrong turns, recorded.** (a) The first replacement was a synchronous ref-based
+"go to page 0" — it lost to the native pager following the moved view. (b) Claude then
+proposed "refetch, server order, for every section" and pitched the shuffle as a
+placeholder; the owner had already decided non-News refresh gives a fresh list. One
+round lost to each. Lesson for the record: the shuffle was a product decision, not
+scaffolding — check DECISIONS/PLAN before calling existing behaviour a placeholder.
+
+
 ## 2026-09-09 — Layer 3 follow-up pair: stale + failed fetch → offline state; pills mask the image (queue item B)
 
 **B1 — `useSegments.js`.** In `fetchFirstPage`'s error path: if the cards on screen are

@@ -178,6 +178,19 @@ async function readDisk(cacheKey) {
   }
 }
 
+// Fisher–Yates. Used by pull-to-refresh in every section except News: those
+// sections are timeless, so "refresh" means "a fresh list", not "newest
+// first" (owner decision, restated 2026-09-11). The shuffled order is what
+// gets cached, so it survives leaving and returning to the section.
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 function writeDisk(cacheKey, entry) {
   // Fire-and-forget: a failed persist costs one future hydration, nothing else.
   AsyncStorage.setItem(DISK_PREFIX + cacheKey, JSON.stringify(entry))
@@ -293,7 +306,7 @@ export function useSegments(segmentKey, rawParams = {}) {
     markDataReady(segmentKey, source, Date.now() - perfT0Ref.current);
   };
 
-  const fetchFirstPage = useCallback(async () => {
+  const fetchFirstPage = useCallback(async (opts) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setLoading(true);
@@ -330,13 +343,16 @@ export function useSegments(segmentKey, rawParams = {}) {
       // Layer 3 because the blank-and-refill usually outran it — keeping
       // stale content on screen would have made the late writer visible.
       if (cacheKeyRef.current !== cacheKey) return;
-      setItems(res.items);
+      // opts.shuffle (pull-to-refresh outside News): reorder BEFORE storing,
+      // so screen, memory cache and disk cache all hold the same fresh order.
+      const list = opts?.shuffle ? shuffleArray(res.items) : res.items;
+      setItems(list);
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;
       networkKeyRef.current = cacheKey; // a late disk read must not undo this
       setStale(false);
       markOnce("network");
-      const entry = { items: res.items, nextCursor: res.nextCursor, hasMore: res.hasMore, ts: Date.now() };
+      const entry = { items: list, nextCursor: res.nextCursor, hasMore: res.hasMore, ts: Date.now() };
       memoryCache.set(cacheKey, entry);
       writeDisk(cacheKey, entry);
       rememberShown(entry);
@@ -366,11 +382,11 @@ export function useSegments(segmentKey, rawParams = {}) {
     }
   }, [cacheKey, segmentKey, params]);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (opts) => {
     setRefreshing(true);
     memoryCache.delete(cacheKey); // pull-to-refresh always refetches
     try {
-      await fetchFirstPage();
+      await fetchFirstPage(opts); // { shuffle: true } outside News
     } finally {
       setRefreshing(false);
     }
