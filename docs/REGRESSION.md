@@ -302,11 +302,14 @@ built halfway and never connected end to end. None was caused by 2D.
     list, no flash. One-time key-change check: 👍 on card 3 of Tell Me Why,
     swipe to 5 and back → still on card 3.
 
-13. **Load-more stickiness hypothesis.** One card felt sticky around the
-    load-more boundary on SDK 57. Suspect: the windowing `renderedRef` resets on
-    ANY data change, so appending a page tears down far cards mid-swipe. Measure
-    with `dev:debug` swipe dt for a spike at the boundary before fixing; fix
-    would reset only when the SET changes, not when it grows.
+13. **~~Load-more stickiness hypothesis~~ — MEASURED 2026-09-15, NOT REPRODUCED,
+    closed 2026-09-18 without code.** 35 steady swipes through the boundary in
+    Tell Me Why: page-change dt 349–415 ms throughout, boundary swipes 382/373/386.
+    SWIPE BASELINE (compare future logs against this): page change (finger-down →
+    settled) ≈ 350–390 ms, tight spread; `Page N/M` → first `Image chosen` ≈
+    40–60 ms; bounce with no page change (idx unchanged, no `settling`) ≈
+    60–120 ms. Check: `dev:debug`, steady swipes 1 → 30 in Tell Me Why; reopen
+    if any page-change dt exceeds ~500 ms or the spread widens.
 
 12. **~~Stale dim never resolves offline + translucent pills~~ — FIXED 2026-09-09.**
     Fetch failure while stale drops the stale cards → offline state (verified on

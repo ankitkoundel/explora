@@ -41,8 +41,9 @@
      keyed by position, cards by article id; no `key` bump, no blink. Refresh now
      refetches everywhere; outside News the fetched page is shuffled and the shuffled
      order is cached (fresh list that sticks). REGRESSION 14.
-  E. **Load-more stickiness** — measure first (dev:debug swipe dt at the boundary),
-     then reset the windowing set only when the SET changes. REGRESSION 13.
+  E. ~~**Load-more stickiness**~~ — CLOSED 2026-09-18, no code. Measured on device:
+     no dt spike at the load-more boundary (baseline in REGRESSION 13). Reopen only
+     if a fresh log shows one.
   F. **Admin 60s timeout (gap 8)** — seen live during the sweep: 46s of legitimate
      image retries tripped it while the server finished correctly.
 

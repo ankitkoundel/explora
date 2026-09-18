@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 2026-09-18 — Load-more stickiness: measured, not reproduced, closed without code (queue item E)
+
+**Measurement (owner's device, 2026-09-15, `dev:debug`, Tell Me Why, steady pace, cards
+1 → 30 and five back).** Every page-change `dt` (finger-down → card settled), in order:
+362 351 362 363 374 368 369 382 367 381 349 374 365 362 387 382 · 382 (load-more request
+fired here; list grew 20 → 30 while the next swipe was in flight) · 373 386 356 370 352
+401 415 379 365 358 351 349 — back up: 408 365 366 383 373. The swipes across the
+boundary (382 → 373 → 386) are indistinguishable from the rest; the only slightly higher
+values (401, 415) are six cards past it and inside the normal spread. No spike, nothing
+felt. The suspected cause (windowing `renderedRef` resetting on the append) does not
+produce a measurable effect, so the planned fix (reset only when the SET changes) is not
+written. Per the plan: measure first — and the measurement says no.
+
+**Baseline recorded in REGRESSION for future comparison:** page change ≈ 350–390 ms,
+tight spread, no outliers; card content after page-select (`Page N/M` → first
+`Image chosen`) ≈ 40–60 ms; bounce without a page change ≈ 60–120 ms. Unchanged since the
+windowing work (2026-08-24 CHANGELOG: "swipe momentum dt unchanged at ~330–360 ms").
+
+**Open recollection, recorded not disputed.** The owner recalls an earlier session (in
+another tool) that optimised a swipe-related figure to 40–60 ms. The repo docs and both
+perf instruments hold no such target for `dt`, whose definition (dragging → idle) has
+not changed; the closest match in today's logs is the 40–60 ms page-select → card-content
+gap above, which still holds. Two August screenshots the owner supplied show `dt`
+50–575 ms with `idx` fixed at 0 throughout — bounces, not page changes — so they do not
+compare to page-change figures. Neither side could produce the original transcript;
+left here so the next person has the numbers instead of the argument.
+
+
 ## 2026-09-14 — Pull-to-refresh without remounting the pager; refresh = refetch + fresh order outside News (queue item D)
 
 **The blink (REGRESSION 14).** `handleRefresh` bumped a `key` on the PagerView, rebuilding
