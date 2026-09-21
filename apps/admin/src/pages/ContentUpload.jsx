@@ -1,6 +1,14 @@
 // Admin/src/pages/ContentUpload.jsx
 // ONE upload form for every segment (replaces six pages). Top10 gets its full
 // 10-point + 10-image form; everything else a single image. Categories for all.
+//
+// 2026-09-21: split into a thin wrapper + the form. All six upload links share this
+// one route, so clicking from one section to another used to KEEP the old section's
+// form for one render: Top 10 then found no `points` list and the whole admin went
+// blank ("cannot read properties of undefined (reading 'map')"), and other switches
+// logged React's "uncontrolled input" warning. The wrapper gives the form
+// `key={segment}`, so a section change builds a brand-new form with the right
+// fields from its very first render. Do not remove the key.
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
@@ -11,6 +19,10 @@ import client from "../api/client";
 
 export default function ContentUpload() {
   const { segment } = useParams();
+  return <ContentUploadForm key={segment} segment={segment} />;
+}
+
+function ContentUploadForm({ segment }) {
   const meta = getSegmentMeta(segment);
   const toast = useToast();
 
@@ -28,7 +40,6 @@ export default function ContentUpload() {
   const [busy, setBusy] = useState(false);
   const [categories, setCategories] = useState([]);
 
-  useEffect(() => { setForm(empty); setImageFile(null); setSlotFiles({}); setPreview(null); }, [segment, empty]);
   useEffect(() => {
     client.get("/api/v1/categories").then((r) => setCategories(r.data.data || [])).catch(() => {});
   }, []);

@@ -18,12 +18,20 @@
      that ships. Sizing: a real multi-session job — four majors, and expo-image /
      pager-view / AsyncStorage all move underneath — but the regression checklist and
      perf instruments make it verifiable end to end.
-  2. Perf dashboard UI (ADR-011, design in tools/perf-dashboard/README.md)
+  2. Perf dashboard UI (ADR-011, design in tools/perf-dashboard/README.md) — owner
+     decision 2026-09-18: build it ONLY IF the measurement in 3 needs it
   3. Release-build measurement runs on real connections (on SDK 57) — also the only
      place the airplane-mode cold start can be verified (impossible in Expo Go)
   4. Full regression sweep, days before readers arrive
   5. ~~Watch-item 10 only if the diagonal swipe recurs~~ → it recurred; see the
      post-merge queue
+
+**WHAT IS LEFT BEFORE LAUNCH = SESSION B (owner decision 2026-09-18).** The post-merge
+queue A–F is finished. Launch prep is now one session: release build → measurement on
+real connections → full regression sweep. The perf dashboard UI is built only if that
+measurement needs it. Google sign-in / reader accounts are NOT on the pre-launch path
+(moved to after launch — see the decisions below). Also carried into Session B: the
+bulk-fixture image move to our own S3 bucket (it needs images uploaded first).
 
 **POST-MERGE QUEUE (from the 2026-08-31 sweep), in suggested order:**
   A. ~~**Diagonal-swipe steal**~~ — DONE 2026-09-08 (ADR-015). Native patch-package
@@ -44,23 +52,35 @@
   E. ~~**Load-more stickiness**~~ — CLOSED 2026-09-18, no code. Measured on device:
      no dt spike at the load-more boundary (baseline in REGRESSION 13). Reopen only
      if a fresh log shows one.
-  F. **Admin 60s timeout (gap 8)** — seen live during the sweep: 46s of legitimate
-     image retries tripped it while the server finished correctly.
+  F. ~~**Admin 60s timeout (gap 8)**~~ — STOPGAP DONE 2026-09-21: the admin client's
+     timeout is raised from 60 s to 5 min (`admin/src/api/client.js`). Seen live during
+     the sweep: 46s of legitimate image retries tripped it while the server finished
+     correctly. This buys headroom only; the real fix stays the Phase 4 background-job
+     move (F11). REGRESSION 8.
 
-**PRODUCT DECISIONS PENDING (owner), analysis on record in CHANGELOG 2026-08-31:**
-  - Pull-to-refresh on non-news segments: keep shuffle-only, or re-fetch THEN shuffle
-    (delivers freshness and variety; today the gesture never fetches new content).
-  - Hide-seen system: the storage utility and SEEN_ENABLED switch exist but nothing
-    consumes them since the v1 rebuild — a light switch wired to no bulb. Rewiring
-    needs the exhaustion case designed (recycle oldest-seen, never blank) and content
-    volume to justify it. Recommend off at launch.
-  - Reader accounts: Google sign-in first (zero cost; needs a development build or the
-    browser-based flow; Play requires a privacy policy + in-app account deletion),
-    phone/OTP later only if demand shows (per-SMS cost, India DLT registration,
-    SMS-pumping abuse defence). Sequencing question: before or after launch.
-  - Admin Content Manager category filter — optional; useful past a few hundred items.
-  - Refresh-freshness for bulk fixtures: point a fixture at our own S3 URLs to make
-    the bulk section outage-proof. (keep-content-on-filter-change; micro-thumbnail placeholders per ADR-010), then indexes/caching and the shared-registry duplication.
+**PRODUCT DECISIONS — ALL DECIDED BY THE OWNER (recorded 2026-09-18; nothing pending).
+Analysis on record in CHANGELOG 2026-08-31. Do not reopen these without the owner asking:**
+  - Pull-to-refresh on non-news segments — DECIDED and DONE 2026-09-14: re-fetch THEN
+    shuffle, and the shuffled order is the one cached (queue item D). News stays
+    newest-first.
+  - Hide-seen system — DECIDED: stays OFF at launch. (The storage utility and
+    SEEN_ENABLED switch exist but nothing consumes them since the v1 rebuild — a light
+    switch wired to no bulb. Rewiring needs the exhaustion case designed — recycle
+    oldest-seen, never blank — and content volume to justify it.)
+  - Reader accounts / Google sign-in — DECIDED: AFTER launch. The development build it
+    needed now exists; the remaining cost is Play paperwork (privacy policy + in-app
+    account deletion). Removed from the pre-launch path. Phone/OTP still later and only
+    if demand shows (per-SMS cost, India DLT registration, SMS-pumping abuse defence).
+  - Admin Content Manager category filter — DECIDED: LATER, once content is past a few
+    hundred items.
+  - Reorder Content admin page — DECIDED: DELETE the mock, do not build it. An honest
+    absence beats a fake button. DONE 2026-09-21 (REGRESSION 3).
+  - Admin 60 s timeout — DECIDED: stopgap raise to 5 min now, real fix in Phase 4
+    (F11). DONE 2026-09-21 (queue item F above).
+  - Refresh-freshness for bulk fixtures: point the fixtures at our own S3 URLs to make
+    the bulk section outage-proof. DEFERRED to Session B (2026-09-21): all three
+    fixture files use picsum.photos addresses, and no suitable images sit in our
+    bucket yet under known addresses — so it needs uploads first, not just URL edits. (keep-content-on-filter-change; micro-thumbnail placeholders per ADR-010), then indexes/caching and the shared-registry duplication.
 > Project path: C:\Users\ankit\Desktop\Explora · App name: QuickRead (owner-confirmed).
 > Companion docs: CHANGELOG.md (session log), docs/API.md (live v1 contract),
 > docs/AUDIT-2026-08.md (deep audit + speed plan + capacity targets 10k/1L).
@@ -412,8 +432,9 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
   `duplicates` count are both fixed, the hint now derived from @explora/shared. A third
   bug was found while fixing them and is also done: the progress counter printed the total
   twice, so it read "2/2" from the first poll regardless of progress.
-  STILL OPEN: the admin API client's 60-second timeout outruns large imports even though
-  the server completes them. Belongs with the Phase 4 background-job move (F11), since the
+  STILL OPEN (stopgap applied 2026-09-21: timeout raised 60 s → 5 min): the admin API
+  client's timeout can still be outrun by a large enough import even though the server
+  completes it. Belongs with the Phase 4 background-job move (F11), since the
   same constraint makes local-disk temp files and reports unsuitable for more than one
   server instance.
 - **Collapse the field-definition duplication.** Field shapes now live in BOTH
@@ -447,10 +468,11 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
     no empty state, so ANY zero-result feed showed a loading skeleton forever.
     Known caveat, recorded: bookmarks are snapshots — an article edited or deleted in the
     admin still shows its saved version. Expect this to be reported as a bug one day.
-  - **Reorder Content is a mock** — hardcoded headlines, success toast, no API call.
-    Decide: build it or delete the page.
-  - **Admin wording reaches readers** — reword the `"...Upload"` defaults in
-    `models/SegmentControl.js`.
+  - **~~Reorder Content is a mock~~ — DELETED 2026-09-21 (owner decision).** Page, route
+    and sidebar entry removed. Segment ORDER is unaffected — that lives in Segment
+    Manager and is real.
+  - **~~Admin wording reaches readers~~ — FIXED 2026-09-21.** The `"...Upload"` defaults
+    in `models/SegmentControl.js` are now plain section names.
   - **~~Login path drift~~ — DECIDED 2026-08-30: `/api/auth/login` stays.** This
     document originally specified `/api/v1/auth/login` as part of the everything-to-v1
     vision; the route was never moved and the owner declined to move it — the admin

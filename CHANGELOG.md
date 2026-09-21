@@ -1,5 +1,74 @@
 # CHANGELOG
 
+## 2026-09-21 — Cleanup batch (Session A): reader-safe section names, admin timeout stopgap (queue item F), mock Reorder page deleted, upload-form blank page fixed, owner decisions recorded
+
+One commit, five small code changes, no native rebuild. Decisions were taken by the
+owner on 2026-09-18; the work landed 2026-09-21.
+
+**1. Section names are reader-safe (REGRESSION 4).** `apps/backend/models/SegmentControl.js`:
+the fallback labels were admin menu wording — "News Upload", "Top 10 Upload", "Movie
+Minute Upload", "Read Bites Upload" — and `/api/v1/segments` serves the fallback to the
+phone's tab bar whenever a segment has no saved label. They are now News / Top 10 /
+Movie Minute / Read Bites / Believe It or Not / Tell Me Why?. A label saved in Segment
+Manager still wins. Caveat recorded: the old `backfill-labels` helper writes the
+fallback INTO the database, so if it was ever run, an "... Upload" name is a saved label
+and has to be renamed by hand in Segment Manager — the code cannot reach it.
+
+**2. Admin timeout 60 s → 5 min (queue item F, REGRESSION 8).**
+`apps/admin/src/api/client.js`: `timeout: 300000`, with a comment pointing at
+REGRESSION 8 and Phase 4 F11. Stopgap by owner decision: it stops the false "failed"
+the browser showed when 46 s of honest image retries outran the old limit. The real
+fix — imports as background jobs — stays in Phase 4.
+
+**3. Mock Reorder Content page deleted (REGRESSION 3).** Owner decision: delete, not
+build — an honest absence beats a fake button. Removed
+`apps/admin/src/pages/ReorderContent.jsx`, its `/reorder` route in `App.jsx` and its
+`Sidebar.jsx` entry. Checked: nothing else imports it. An old `/reorder` bookmark falls
+through to the Dashboard. Segment ordering in Segment Manager is a separate, real
+feature and is untouched. Recorded, not fixed: the page was the only user of
+`@hello-pangea/dnd`; if the admin's `package.json` still lists it, it is unused now.
+
+**4. Bulk fixtures on our own S3 — DEFERRED to Session B.** The handoff allowed this
+only if it was URL edits. It is not: all three fixtures (`bulk-test-believe.csv`,
+`bulk-test-believe-longform.csv`, `bulk-test-top10.csv`) point at `picsum.photos`, and
+there are no images at known addresses in `explora-content` to point them at (stored
+image names are generated). It needs a small set of test images uploaded first — about
+25 addresses across the three files. Fixtures unchanged in this commit.
+
+**5. Upload form went blank when switching to Top 10 (found during this batch's test
+pass, REGRESSION 15).** Pre-existing, not caused by the batch; the owner chose to fix it
+here rather than only record it. All six upload links share one route and one
+`ContentUpload` component, so clicking from, say, Tell Me Why's upload page to Top 10's
+kept the old section's form for one render. Top 10 draws its ten rows from
+`form.points`, which that old form does not have → "cannot read properties of undefined
+(reading 'map')" at `ContentUpload.jsx:89` → the whole admin blank until F5. Switches
+between other sections survived but logged React's "uncontrolled input" warning — same
+cause. Fix in `apps/admin/src/pages/ContentUpload.jsx`: a thin wrapper renders the form
+with `key={segment}`, so a section change builds a new form with the right fields from
+its first render; the after-the-fact reset effect it replaces is removed. Confirmed
+before the fix by the owner: a fresh load (F5) of `/upload/top10` always worked.
+
+**Owner decisions recorded in PLAN (no longer "pending"):** hide-seen stays OFF at
+launch · reader accounts / Google sign-in AFTER launch, off the pre-launch path · admin
+category filter LATER (past a few hundred items) · pull-to-refresh outside News DONE
+2026-09-14 · Reorder page DELETED · admin timeout STOPGAP now, real fix Phase 4.
+Launch prep is reduced to Session B: release build + real-connection measurement +
+regression sweep; perf dashboard UI only if the measurement needs it.
+
+**Observed, not measured, not fixed (REGRESSION 16):** during the phone check the owner
+noticed that swiping between News and Tell Me Why? — neighbours in the tab bar — feels
+slow and sticky in both directions, unlike other pairs. This batch changed no mobile
+file, so it is not caused here. Recorded as its own next item, measurement first.
+
+**Noticed, not fixed:** the end of PLAN's decisions block carries a stray half-sentence
+("(keep-content-on-filter-change; micro-thumbnail placeholders …") from an older edit.
+Left as found.
+
+**Docs in this commit:** CHANGELOG, PLAN, docs/REGRESSION (3, 4, 8, new 15 and 16 +
+three new admin check items). docs/API.md and docs/DECISIONS.md unchanged — no route or architecture
+change.
+
+
 ## 2026-09-18 — Load-more stickiness: measured, not reproduced, closed without code (queue item E)
 
 **Measurement (owner's device, 2026-09-15, `dev:debug`, Tell Me Why, steady pace, cards

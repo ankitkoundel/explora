@@ -22,6 +22,9 @@ that no longer exists.
 
 - [ ] Login succeeds; bad password is rejected
 - [ ] Dashboard shows real per-segment counts (not zeros, not placeholders)
+- [ ] Sidebar has NO "Reorder Content" entry, and typing
+      `http://localhost:3000/reorder` by hand lands on the Dashboard (the mock
+      page was deleted 2026-09-21 — known gap 3)
 - [ ] Content Manager — list loads for each of the six segments
 - [ ] ~~Content Manager — category filter narrows the list~~ CORRECTED 2026-08-31:
       no such control exists in the rebuilt admin (category is a table column and
@@ -31,6 +34,11 @@ that no longer exists.
 - [ ] Edit an item, save, reopen — the change persisted
 - [ ] Content Upload — upload an item with an image; it appears in the list
       with a working thumbnail
+- [ ] Content Upload — SWITCHING sections: under Uploads click Tell Me Why?,
+      then Top 10 (no refresh in between). The Top 10 form with its 10 point
+      rows appears — not a blank page. Then click News: the News form appears
+      and the browser console shows no red "uncontrolled input" warning
+      (known gap 15, fixed 2026-09-21)
 - [ ] Delete that item; it disappears from both admin and phone
 - [ ] Category Manager — list loads; add and delete a test category
 - [ ] Segment Manager — list loads; reorder works (press Save Order — the pale
@@ -40,10 +48,20 @@ that no longer exists.
       uses admin order only as the tiebreaker (ADR-014). Disabled segments DO
       disappear from the phone; labels DO propagate.
 - [ ] Segment Manager — edit a segment label and save
+- [ ] Segment names read as SECTION names everywhere (News, Top 10, Movie
+      Minute, Read Bites, Believe It or Not, Tell Me Why?) — never "... Upload".
+      Check three places: Segment Manager, `http://localhost:5000/api/v1/segments`
+      (the `label` values), and the phone's tab bar. If one still says
+      "... Upload", that is a label SAVED in the database (it wins over the
+      default) — rename it in Segment Manager; the code default is not at fault
+      (known gap 4)
 - [ ] NOTE (2026-08-31): the fixtures download images from an external web host;
       when that host is down (522/503) rows fail honestly after 4 retries and
-      the 46s of retrying trips the admin's 60s timeout (known gap 8). A fixture
-      pointing at our own S3 URLs would make this section outage-proof.
+      the 46s of retrying used to trip the admin's 60s timeout (known gap 8 —
+      raised to 5 min on 2026-09-21, so a slow host now shows honest row
+      failures instead of a false "failed" for the whole import). A fixture
+      pointing at our own S3 URLs would make this section outage-proof:
+      DEFERRED to Session B — it needs images uploaded to the bucket first.
 - [ ] Bulk Upload — import `docs/fixtures/bulk-test-believe.csv` on Believe:
       2 processed, 2 success, images on S3 (baseline; plain columns only)
 - [ ] Bulk Upload — import the SAME file again: 2 processed, 0 success, both
@@ -243,14 +261,26 @@ built halfway and never connected end to end. None was caused by 2D.
    storage, but the "Saved" panel in `TabPager.js` is hardcoded to render
    "It's Empty Here" and never calls `getBookmarks()`.
 
-3. **Reorder Content is a mock.** The admin page drags four hardcoded fake
-   headlines and shows a success toast without calling any API.
+3. **~~Reorder Content is a mock~~ — DELETED 2026-09-21 (owner decision: delete,
+   not build).** The admin page dragged four hardcoded fake headlines and showed a
+   success toast without calling any API. Removed: `pages/ReorderContent.jsx`, its
+   `/reorder` route in `App.jsx`, its `Sidebar.jsx` entry. Nothing else imported
+   it. Segment ordering (Segment Manager) is a different, real feature and is
+   untouched. Check: no sidebar entry; `/reorder` typed by hand falls back to the
+   Dashboard; the admin starts with no "failed to resolve import" error.
+   Recorded, not fixed: if `@hello-pangea/dnd` is listed in the admin's
+   `package.json`, this page was its only user and it is now dead weight.
 
-4. **Admin wording leaks to readers.** `models/SegmentControl.js` carries
-   default labels such as `"News Upload"` and `"Top 10 Upload"` — admin menu
-   names that `/api/v1/segments` serves straight to the phone whenever a
-   segment has no saved label. A label set in Segment Manager overrides them,
-   but the defaults themselves should be reworded.
+4. **~~Admin wording leaks to readers~~ — FIXED 2026-09-21.**
+   `models/SegmentControl.js` carried default labels such as `"News Upload"` and
+   `"Top 10 Upload"` — admin menu names that `/api/v1/segments` served straight
+   to the phone whenever a segment had no saved label. The defaults are now
+   section names: News / Top 10 / Movie Minute / Read Bites / Believe It or Not /
+   Tell Me Why?. A label set in Segment Manager still overrides them. Check: the
+   "Segment names read as SECTION names" item in the Admin panel block.
+   Caveat: the old `POST /api/segment/backfill-labels` helper copies the default
+   INTO the database; if it was ever run, the old "... Upload" text is a saved
+   label now and must be renamed by hand in Segment Manager.
 
 5. **~~Login path drift~~ — RESOLVED 2026-08-30.** `/api/auth/login` stays; PLAN
    §5 corrected to match reality. Owner: the admin login is personal-use, not
@@ -334,9 +364,34 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
-8. **The admin API client gives up after 60 seconds.** `admin/src/api/client.js`
-   sets `timeout: 60000`. A large import — roughly 40+ rows, each needing an
-   image fetched — outruns that, so the browser reports a failure while the
-   server carries on and completes the job correctly. Pre-existing; the real fix
-   is the Phase 4 background-job move (F11), since the same limit also makes
-   local disk temp files and reports unsuitable for more than one server.
+16. **Swipe between News and Tell Me Why? feels slow and sticky — OBSERVED
+    2026-09-21, NOT YET MEASURED, cause unknown.** Owner report during the Session A
+    test pass, development build: swiping between these two neighbouring sections
+    (either direction) is noticeably slower and stickier than between other
+    neighbours; other pairs may carry a smaller lag that is not visible. Session A
+    changed no mobile file, so it is not a regression from that batch. Do NOT fix on
+    a hunch (gap 13 is the precedent: felt real, measured fine). Next step is its
+    own item: a `dev:debug` log of exactly that swipe, both directions, compared
+    with one smooth pair, and the same swipe on the release build in Session B —
+    then decide.
+
+15. **~~Upload form goes blank when switching to Top 10~~ — FIXED 2026-09-21.**
+    Found during the Session A test pass; pre-existing. The six upload links share
+    one `ContentUpload` component, and a section change kept the previous section's
+    form for one render — Top 10 then had no `points` list to draw and crashed the
+    whole admin to a blank page (F5 brought it back). Fixed by keying the form on
+    the section (`key={segment}`), so each section starts with its own fresh form.
+    Check: the "SWITCHING sections" item in the Admin panel block.
+
+8. **The admin API client gives up before a big import finishes — STOPGAP
+   2026-09-21, still open.** `admin/src/api/client.js` set `timeout: 60000`. A
+   large import — roughly 40+ rows, each needing an image fetched — outran that,
+   so the browser reported a failure while the server carried on and completed
+   the job correctly. The timeout is now `300000` (5 minutes), which covers the
+   case seen live (46 s of image retries) with room to spare. It is headroom,
+   not a cure: an import longer than 5 minutes will show the same false failure.
+   The real fix is the Phase 4 background-job move (F11), since the same limit
+   also makes local disk temp files and reports unsuitable for more than one
+   server. Check: a fixture import completes and shows its result; if an import
+   ever "fails" at almost exactly 5 minutes, look at the backend log before
+   believing it — the server probably finished.

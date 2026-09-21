@@ -60,7 +60,6 @@ export default function Sidebar() {
       <Box px={3} py={2} flex="1" minH={0} overflowY="auto">
         <VStack align="stretch" spacing={1}>
           <Item to="/" label="Dashboard" />
-          <Item to="/reorder" label="Reorder Content" />
           <Item to="/manage-categories" label="Manage Categories" />
           <Item to="/bulk" label="Bulk Upload" />
           <Item to="/segment-manager" label="Manage Segments" />

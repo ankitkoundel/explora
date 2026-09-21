@@ -27,7 +27,12 @@ export function isLoggedIn() {
 
 const client = axios.create({
   baseURL: API_BASE,
-  timeout: 60000, // bulk operations can be slow
+  // STOPGAP (2026-09-21, queue item F): raised from 60000 to 300000 (5 minutes).
+  // A bulk import that retries slow images can legitimately run past 60 s while the
+  // server finishes correctly; the browser then reported a failure that never
+  // happened. This only buys headroom. The real fix is the Phase 4 background-job
+  // move (PLAN F11) — see docs/REGRESSION.md known gap 8.
+  timeout: 300000,
 });
 
 client.interceptors.request.use((cfg) => {

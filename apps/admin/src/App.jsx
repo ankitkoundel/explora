@@ -3,7 +3,6 @@ import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./pages/Dashboard";
 import Settings from "./pages/Settings";
-import ReorderContent from "./pages/ReorderContent";
 import BulkUpload from "./pages/BulkUpload";
 import Categories from "./pages/Categories";
 import CategoryManager from "./pages/CategoryManager";
@@ -40,7 +39,6 @@ const App = () => {
             <Route path="/" element={<Dashboard />} />
             <Route path="/manage/:segment" element={<ContentManager />} />
             <Route path="/upload/:segment" element={<ContentUpload />} />
-            <Route path="/reorder" element={<ReorderContent />} />
             <Route path="/bulk" element={<BulkUpload />} />
             <Route path="/categories" element={<Categories />} />
             <Route path="/manage-categories" element={<CategoryManager />} />

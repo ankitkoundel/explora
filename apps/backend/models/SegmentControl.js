@@ -18,12 +18,15 @@ const SegmentControlSchema = new mongoose.Schema(
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
-// 🔤 Default “nice” labels if none provided
+// 🔤 Default “nice” labels if none provided.
+// These are READER-FACING: /api/v1/segments serves them to the phone's tab bar
+// whenever a segment has no saved label. Keep them as section names — never
+// admin menu wording such as "News Upload" (REGRESSION 4, fixed 2026-09-21).
 const DEFAULT_LABELS = {
-  news: "News Upload",
-  top10: "Top 10 Upload",
-  "movie-minute": "Movie Minute Upload",
-  "read-bites": "Read Bites Upload",
+  news: "News",
+  top10: "Top 10",
+  "movie-minute": "Movie Minute",
+  "read-bites": "Read Bites",
   believe: "Believe It or Not",
   "tell-me-why": "Tell Me Why?",
 };
