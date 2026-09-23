@@ -364,16 +364,20 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
-16. **Swipe between News and Tell Me Why? feels slow and sticky — OBSERVED
-    2026-09-21, NOT YET MEASURED, cause unknown.** Owner report during the Session A
-    test pass, development build: swiping between these two neighbouring sections
-    (either direction) is noticeably slower and stickier than between other
-    neighbours; other pairs may carry a smaller lag that is not visible. Session A
-    changed no mobile file, so it is not a regression from that batch. Do NOT fix on
-    a hunch (gap 13 is the precedent: felt real, measured fine). Next step is its
-    own item: a `dev:debug` log of exactly that swipe, both directions, compared
-    with one smooth pair, and the same swipe on the release build in Session B —
-    then decide.
+16. **Section swipes feel sticky — MEASURED 2026-09-21, REAL, step 1 of 3 done
+    2026-09-23.** Cause: only the active section is mounted (TabPager renders blank
+    neighbours), so every section swipe lands on a white page and rebuilds that
+    section's cards; the wait scales with card count (2-card sections fine, 5-card
+    and Top 10 sticky). Not an owner decision. Owner's order: (1) DONE — cards were
+    rendered twice per visit (`ItemCard.js` reset effect ran on mount); now once.
+    Landing→"Page 1" span: Top 10 ≈ 690→430 ms, Tell Me Why ≈ 620→475, News ≈ 580→475.
+    (2) OPEN — keep neighbour sections mounted (TabPager; must be checked against the
+    ADR-015 native patch and the neighbour preloading). (3) OPEN — re-measure on the
+    release build in Session B. Check after (2): swipe News ↔ Tell Me Why five times
+    on `dev:debug`; each "Image chosen" line appears ONCE per section visit; a
+    swipe should reveal a finished page, not a white one. Measure with the
+    "Preload skipped" → "Page 1/…" span, not `memory-mount` (that number stops at
+    the first draw).
 
 15. **~~Upload form goes blank when switching to Top 10~~ — FIXED 2026-09-21.**
     Found during the Session A test pass; pre-existing. The six upload links share

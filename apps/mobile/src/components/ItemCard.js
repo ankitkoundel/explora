@@ -126,15 +126,27 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
   const ar = getAspectRatio(segmentKey);
   const isTop10 = segmentKey === "top10";
 
-  const initialArray = isTop10 ? sanitizeArray(item?.images, segmentKey) : [];
   const pagerRef = useRef(null);
+  // The image list is worked out ONCE, inside the initialiser. It used to be
+  // worked out on every render for Top 10 (a wasted pass over 10 URLs each time).
   const [imgUris, setImgUris] = useState(() =>
-    isTop10 ? initialArray : [pickSingleUrl(item, segmentKey)]
+    isTop10 ? sanitizeArray(item?.images, segmentKey) : [pickSingleUrl(item, segmentKey)]
   );
   const [page, setPage] = useState(0);
   const errorLogged = useRef({});
 
+  // BUILT-TWICE FIX (2026-09-21, REGRESSION 16). This effect exists to reset the
+  // images when a card is handed a DIFFERENT item. It also ran on first mount,
+  // where it re-set the very list the initialiser above had just produced — as
+  // a new array, so React re-rendered every card a second time on every section
+  // visit (visible in the debug log as each "Image chosen" line appearing
+  // twice). The first run is now skipped; later runs behave exactly as before.
+  const didMountRef = useRef(false);
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     if (isTop10) {
       const clean = sanitizeArray(item?.images, segmentKey);
       setImgUris(clean);

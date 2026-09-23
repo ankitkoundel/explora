@@ -1,5 +1,37 @@
 # CHANGELOG
 
+## 2026-09-23 — Section swipes: cards no longer built twice (REGRESSION 16, step 1 of 3)
+
+Measured 2026-09-21 on the development build, `dev:debug`, steady swipes between
+neighbouring sections. Finding: only the ACTIVE section is mounted (TabPager renders a
+blank page for every non-active neighbour), so every section swipe lands on a white
+page and rebuilds that section's cards from scratch — even a section left one second
+earlier. Data is never the wait (always "Preload skipped (cached)"); the wait is screen
+building. It scales with card count: Believe / Read Bites (2 cards) felt fine, News /
+Tell Me Why (5) and Top 10 (2 × 10 images) felt sticky. Not an owner decision — the app
+was tuned for fast prefetch/preload, and this mounting gap undercut it. Owner's chosen
+order: (1) stop building each card twice, (2) keep neighbour sections mounted,
+(3) re-measure on the release build in Session B.
+
+**Step 1, this commit — `apps/mobile/src/components/ItemCard.js`.** The effect that
+resets a card's images when it is handed a different item also ran on first mount,
+re-setting the list the initialiser had just produced as a new array, so React
+re-rendered every card a second time on every section visit (each "Image chosen" line
+appeared twice in the log). The first run is now skipped via a mount ref; later runs are
+unchanged. Top 10 also recomputed its 10-image list on every render; it is now computed
+once in the initialiser.
+
+**Measured (swipe landing "Preload skipped" → "Page 1/…"), before → after:**
+Top 10 ≈ 690 ms → ≈ 430 ms · Tell Me Why ≈ 620 → ≈ 475 · News ≈ 580 → ≈ 475 ·
+Believe ≈ 330 → ≈ 300. Every "Image chosen" line now appears once. Owner check: card
+images normal, Top 10 in-card image swipe normal, Tell Me Why cards each show their own
+picture. Owner still feels the stickiness: the remaining wait is the blank-neighbour
+mount itself, which is step 2.
+
+**Correction on record:** the `[Perf] data … memory-mount` number stops at the first
+draw, so it cannot see the second render this removed; the landing-to-"Page 1" span is
+the measure to use for section swipes.
+
 ## 2026-09-21 — Cleanup batch (Session A): reader-safe section names, admin timeout stopgap (queue item F), mock Reorder page deleted, upload-form blank page fixed, owner decisions recorded
 
 One commit, five small code changes, no native rebuild. Decisions were taken by the
