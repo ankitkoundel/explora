@@ -1,5 +1,57 @@
 # CHANGELOG
 
+## 2026-09-24 — Section swipes: neighbour sections stay mounted; tab-bar highlight decoupled from the mount (REGRESSION 16, step 2 of 3)
+
+`apps/mobile/src/components/TabPager.js` only. JS-only, no native rebuild. Measured on
+the development build with `dev:debug` logs; owner confirmed by feel at each step.
+
+**The change.** Only the active section used to be mounted — every neighbour was a
+blank View — so each section swipe landed on a white page and built that section's
+cards from scratch (≈ 430–475 ms even with data cached, after step 1). Now the active
+section and its immediate neighbours are mounted (`MOUNT_RADIUS = 1`, matching the
+pager's `offscreenPageLimit={1}`); a swipe reveals a finished page and the new far-side
+neighbour is built after landing, out of sight. `MOUNT_RADIUS = 0` restores the old
+behaviour. Checked safe against: usage-based ordering (ADR-014 — usage counts only when a
+vertical swipe finishes IN a section), the gesture bus (ADR-015 — set only by the
+section actually being dragged), and memory (~4 cards per mounted section).
+
+**What the measurement then exposed, and the fixes that followed.** With the page
+arriving instantly, the tab-bar highlight visibly lagged it. Traced with temporary
+commit-time logs (removed before this commit):
+1. The settle render both recoloured the highlight and built the new neighbour in one
+   pass — highlight committed 100–170 ms after settle. Split into `stripeIndex`
+   (highlight) and `mountCenter` (mounting, set on a 32 ms timer after the settle).
+   `InteractionManager.runAfterInteractions` was tried first and did NOT defer — the
+   native pager is not an interaction it tracks — and it is deprecated; recorded so it
+   is not tried again.
+2. Every `TabPager` re-render re-rendered all mounted sections (fresh inline callback
+   per section). Sections are now rendered through a `memo`'d `SegmentPage` with a
+   stable `consumeFocus(segKey)` callback. Highlight commit dropped to 45–75 ms after
+   settle on every swipe (≈ 20 ms of that is the pager's event delivery).
+3. Following-the-finger highlight (from `onPageScroll`) was added but is inert on this
+   device: the scroll-position events arrive in a burst at the settle. Kept because it
+   is correct where events stream; not counted on.
+4. Two Search-page regressions from the split, both fixed the same day: the highlight
+   targeted the hidden Search page mid-swipe (strip jumped and scrolled while still
+   visible) — target now clamped to page ≥ 1; and after that clamp a strip the reader
+   had dragged aside no longer re-centred on return from Search — the centring effect
+   now also runs on the settled page.
+
+**Owner checks passed:** section swipes (News ↔ Tell Me Why, full run across all
+sections), vertical card swipes (12 page changes at 346–380 ms, within the REGRESSION 13
+baseline; diagonal stayed vertical), category filter applied/cleared across mounted
+sections, Search → other-section result lands on the card and is not re-selected on
+return, back button, Search ↔ first section. Owner's verdict: swipes no longer sticky;
+tab-bar highlight "a little laggy" at 45–75 ms on the dev build — accepted; the release
+build (step 3, Session B) is the judge of the final feel. The owner also noted a tab-bar
+behaviour around Search they chose to leave as is; not recorded in detail at their
+request.
+
+**Measurement note.** For section swipes use the span from the swipe's "Preload skipped"
+line to the section's "Page 1/…" line, or the settle → highlight-commit span; the
+`[Perf] data … memory-mount` number now also fires for neighbours the reader cannot see
+and is no longer a swipe measure.
+
 ## 2026-09-23 — Section swipes: cards no longer built twice (REGRESSION 16, step 1 of 3)
 
 Measured 2026-09-21 on the development build, `dev:debug`, steady swipes between

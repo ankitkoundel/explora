@@ -114,6 +114,35 @@ const USAGE_SEG = (k) => `usage:seg:${k}`;
 const TOP_SAFE_PAD =
   Platform.OS === "android" ? Math.max(StatusBar.currentHeight ?? 24, 24) : 24;
 const BOTTOM_RIBBON_HEIGHT = 60;
+// How many sections each side of the active one stay mounted (REGRESSION 16).
+// 0 = old behaviour (active only, blank neighbours). See the note at the render.
+const MOUNT_RADIUS = 1;
+
+// One mounted section. memo() so a TabPager re-render (tab-stripe highlight,
+// settled index, search state…) does NOT re-render every mounted section —
+// measured 2026-09-23: without this, the settle render cost 60–120 ms on the
+// dev build because all three mounted sections re-rendered with it, and the
+// stripe highlight had to wait for them. Props here must stay stable-by-value:
+// `onConsumeFocus` is a single useCallback in TabPager that takes segKey.
+const SegmentPage = memo(function SegmentPage({
+  Screen,
+  segKey,
+  category,
+  savedMode,
+  focusItemId,
+  onConsumeFocus,
+}) {
+  return (
+    <FeedModeProvider saved={savedMode}>
+      <Screen
+        segmentKey={segKey}
+        category={category}
+        focusItemId={focusItemId}
+        onConsumeFocus={() => onConsumeFocus(segKey)}
+      />
+    </FeedModeProvider>
+  );
+});
 
 function byUsageThenAdmin(usageMap, adminPositions) {
   return (a, b) => {
@@ -347,6 +376,35 @@ function TabPagerImpl() {
   const bootDone = useRef(false); // gates persistence until restore has run
   const [index, setIndex] = useState(1);
 
+  // TAB-BAR / MOUNT SPLIT (2026-09-23, REGRESSION 16 step 2).
+  // `stripeIndex` drives ONLY the top stripe highlight and follows the FINGER
+  // (set from onPageScroll once the swipe is past halfway), so the label moves
+  // with the page instead of waiting for the settle.
+  // `mountCenter` drives ONLY which neighbours are mounted, and is set on a
+  // short timer AFTER the settle render has committed. Without that split, the
+  // settle render both recoloured the stripe and built the new far-side
+  // neighbour in a single pass, so the highlight visibly lagged the page by the
+  // neighbour's build time (measured 100–170 ms). NOTE: InteractionManager was
+  // tried first and did NOT defer — the native pager is not an interaction it
+  // tracks, so it fired inside the same render; it is also deprecated.
+  // Measured on this device the scroll-position events arrive in a burst at
+  // the settle, so `stripeIndex` cannot move earlier than the settle here; the
+  // onPageScroll path is kept because it is correct where events do stream.
+  // Final dev-build measurement 2026-09-23: settle → highlight committed
+  // 45–75 ms on every swipe (was 100–170 ms with the mount in the same render).
+  const [stripeIndex, setStripeIndex] = useState(1);
+  const [mountCenter, setMountCenter] = useState(1);
+  // The stripe never targets page 0 (Search): it is hidden there, and a swipe
+  // back from Search always lands on page 1, so pointing at page 1 means the
+  // strip is already centred when it reappears. Without this clamp the strip
+  // jumped to the first tab and scrolled while still visible mid-swipe (owner
+  // report 2026-09-24: "random left-right move" on the way to Search).
+  useEffect(() => {
+    setStripeIndex(Math.max(1, index));
+    const t = setTimeout(() => setMountCenter(index), 32); // ~2 frames
+    return () => clearTimeout(t);
+  }, [index]);
+
   const [profileOpen, setProfileOpen] = useState(false);
 
   // Search overlay + state
@@ -355,6 +413,10 @@ function TabPagerImpl() {
   const [searchInitSegKey, setSearchInitSegKey] = useState(null);
   const [searchResume, setSearchResume] = useState(null); // { segKey, query }
   const [searchFocus, setSearchFocus] = useState(null);   // { segKey, itemId }
+  // Stable across renders (functional update, no deps) so SegmentPage's memo holds.
+  const consumeFocus = useCallback((segKey) => {
+    setSearchFocus((cur) => (cur?.segKey === segKey ? null : cur));
+  }, []);
   const [searchOrigin, setSearchOrigin] = useState(null); // 'categories' | 'feed' | null
 
   // -------- stripe scroller state
@@ -554,6 +616,9 @@ function TabPagerImpl() {
     (e) => {
       const { position, offset } = e.nativeEvent || {};
       if (typeof position !== "number" || typeof offset !== "number") return;
+      // Stripe follows the finger: past halfway, highlight the page being
+      // revealed. setState is a no-op when the value is unchanged.
+      setStripeIndex(Math.max(1, offset > 0.5 ? position + 1 : position));
       if (offset <= 0.05) {
         // Settled on a page: clear the guard so the next swipe can preload.
         if (lastPreloaded.current !== null) lastPreloaded.current = null;
@@ -692,10 +757,15 @@ function TabPagerImpl() {
   }, [searchOpen, searchResume, searchOrigin, profileOpen, category, savedMode, index, go]);
 
   // ----- keep active tab centered in the top stripe
+  // Re-centre on the highlight AND on every settled page change. `index` is a
+  // dependency on purpose: the stripe target is clamped to page 1 around Search,
+  // so a Search → back swipe leaves `stripeIndex` unchanged; without `index`
+  // here a strip the reader had dragged aside stayed there with the highlighted
+  // name off-screen (owner report 2026-09-24).
   useEffect(() => {
-    const segIdx = Math.max(0, index - 1);
+    const segIdx = Math.max(0, stripeIndex - 1);
     centerTab(segIdx);
-  }, [index, segsVisible.length, centerTab]);
+  }, [stripeIndex, index, segsVisible.length, centerTab]);
 
   return (
     <View style={{ flex: 1, backgroundColor: "#fff" }}>
@@ -726,24 +796,36 @@ function TabPagerImpl() {
           />
         </View>
 
-        {/* Segment pages */}
+        {/* Segment pages.
+            NEIGHBOUR MOUNT (2026-09-23, REGRESSION 16 step 2). Only the ACTIVE
+            section used to be mounted; every neighbour was a blank white View.
+            So each section swipe landed on a white page and built that
+            section's cards from scratch (measured ≈ 430–475 ms on the dev build
+            even with the data cached) — the "sticky" swipe. Now the active
+            section AND its immediate neighbours (one each side) are mounted;
+            a swipe reveals a finished page, and the new far-side neighbour is
+            built one interaction-tick after landing (see mountCenter), out of
+            sight. Sections further away stay blank
+            exactly as before, matching offscreenPageLimit={1} on the pager.
+            Safe because: usage counting (ADR-014) fires only on a vertical
+            swipe finishing IN a section, the gesture bus (ADR-015) is set only
+            by the section actually being dragged, and each mounted section
+            draws only ~4 cards. To revert: MOUNT_RADIUS = 0. */}
         {segsVisible.map((seg, i) => {
           const Screen = SCREENS[seg.key];
           const pageIndex = i + 1;
-          const isActive = pageIndex === index;
+          const isMounted = Math.abs(pageIndex - mountCenter) <= MOUNT_RADIUS;
           return (
             <View key={seg.key} style={{ flex: 1, paddingTop: TOP_SAFE_PAD }}>
-              {Screen && isActive ? (
-                <FeedModeProvider saved={savedMode}>
-                <Screen
-                  segmentKey={seg.key}
+              {Screen && isMounted ? (
+                <SegmentPage
+                  Screen={Screen}
+                  segKey={seg.key}
                   category={category}
+                  savedMode={savedMode}
                   focusItemId={searchFocus?.segKey === seg.key ? searchFocus.itemId : null}
-                  onConsumeFocus={() => {
-                    if (searchFocus?.segKey === seg.key) setSearchFocus(null);
-                  }}
+                  onConsumeFocus={consumeFocus}
                 />
-                </FeedModeProvider>
               ) : (
                 <View style={{ flex: 1, backgroundColor: "#fff" }} />
               )}
@@ -771,7 +853,7 @@ function TabPagerImpl() {
               onContentSizeChange={(w) => setTabContentWidth(w)}
             >
               {segsVisible.map((s, i) => {
-                const active = i === Math.max(0, index - 1);
+                const active = i === Math.max(0, stripeIndex - 1);
                 return (
                   <View
                     key={s.key}

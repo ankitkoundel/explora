@@ -33,8 +33,8 @@ measurement needs it. Google sign-in / reader accounts are NOT on the pre-launch
 (moved to after launch — see the decisions below). Also carried into Session B: the
 bulk-fixture image move to our own S3 bucket (it needs images uploaded first).
 Also before Session B: section-swipe stickiness (REGRESSION 16) — step 1 (cards built
-once) DONE 2026-09-23; step 2 (keep neighbour sections mounted, TabPager) NEXT; step 3
-(re-measure on the release build) is part of Session B.
+once) DONE 2026-09-23; step 2 (neighbour sections mounted, tab-bar highlight decoupled)
+DONE 2026-09-24; step 3 (re-measure on the release build) is part of Session B.
 
 **POST-MERGE QUEUE (from the 2026-08-31 sweep), in suggested order:**
   A. ~~**Diagonal-swipe steal**~~ — DONE 2026-09-08 (ADR-015). Native patch-package

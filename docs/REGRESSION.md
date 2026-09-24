@@ -364,20 +364,27 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
-16. **Section swipes feel sticky — MEASURED 2026-09-21, REAL, step 1 of 3 done
-    2026-09-23.** Cause: only the active section is mounted (TabPager renders blank
-    neighbours), so every section swipe lands on a white page and rebuilds that
-    section's cards; the wait scales with card count (2-card sections fine, 5-card
-    and Top 10 sticky). Not an owner decision. Owner's order: (1) DONE — cards were
-    rendered twice per visit (`ItemCard.js` reset effect ran on mount); now once.
-    Landing→"Page 1" span: Top 10 ≈ 690→430 ms, Tell Me Why ≈ 620→475, News ≈ 580→475.
-    (2) OPEN — keep neighbour sections mounted (TabPager; must be checked against the
-    ADR-015 native patch and the neighbour preloading). (3) OPEN — re-measure on the
-    release build in Session B. Check after (2): swipe News ↔ Tell Me Why five times
-    on `dev:debug`; each "Image chosen" line appears ONCE per section visit; a
-    swipe should reveal a finished page, not a white one. Measure with the
-    "Preload skipped" → "Page 1/…" span, not `memory-mount` (that number stops at
-    the first draw).
+16. **Section swipes feel sticky — MEASURED 2026-09-21, REAL; steps 1 and 2 of 3
+    DONE (2026-09-23 / 2026-09-24).** Cause: only the active section was mounted
+    (TabPager rendered blank neighbours), so every section swipe landed on a white
+    page and rebuilt that section's cards; the wait scaled with card count. Not an
+    owner decision. (1) DONE — cards rendered twice per visit (`ItemCard.js`); now
+    once. (2) DONE — active section + immediate neighbours mounted
+    (`TabPager.js`, `MOUNT_RADIUS = 1`; 0 = old behaviour); tab-bar highlight
+    decoupled from the mount and sections memoised — highlight commits 45–75 ms
+    after settle on the dev build (was 100–170). Do NOT retry
+    `InteractionManager.runAfterInteractions` for the deferral: it does not defer
+    around the native pager and is deprecated. (3) OPEN — re-measure on the release
+    build in Session B; the release build is the judge of the remaining highlight
+    delay. Checks: swipe News ↔ Tell Me Why five times — a swipe reveals a finished
+    page, not white; each "Image chosen" line appears once per section visit
+    (neighbour builds appear AFTER the landing); highlight moves with the page, not
+    a second later; first section ↔ Search — strip does not jump or scroll on the way
+    out, and the highlighted name is centred on return even if the strip was dragged
+    aside; Search result in another section lands on the card, not re-selected after
+    swiping away and back; vertical card swipes stay within the REGRESSION 13
+    baseline. Measure with "Preload skipped" → "Page 1/…" (landing) or settle →
+    highlight-commit spans, not `memory-mount` (now also fires for unseen neighbours).
 
 15. **~~Upload form goes blank when switching to Top 10~~ — FIXED 2026-09-21.**
     Found during the Session A test pass; pre-existing. The six upload links share
