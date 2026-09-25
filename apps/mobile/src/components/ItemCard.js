@@ -313,12 +313,14 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
       {/* SPLIT CAPSULES */}
       <View style={styles.capsuleRow}>
         {/* Left: Logo capsule (synced height/padding with right capsule) */}
-        <View style={styles.leftCapsule}>
+        {/* Pills take the CARD's surface colour (2026-09-25): hard-coded white read
+            as notches in light mode but as floating capsules in dark mode. */}
+        <View style={[styles.leftCapsule, { backgroundColor: colors.surface }]}>
           <Image source={logoSmall} style={styles.brandLogo} contentFit="contain" />
         </View>
 
         {/* Right: Icons capsule (fixed slots + stable width) */}
-        <View style={styles.rightCapsule}>
+        <View style={[styles.rightCapsule, { backgroundColor: colors.surface }]}>
           {/* 👍 Like */}
           <Pressable
             onPress={() => {
@@ -458,7 +460,7 @@ const styles = StyleSheet.create({
   topHalf: { position: "absolute", left: 0, right: 0, top: 0, height: "50%" },
   bottomHalf: { position: "absolute", left: 0, right: 0, bottom: 0, height: "50%" },
 
-  // Split capsules (pure white, no stroke/border)
+  // Split capsules (no stroke/border; background comes from the theme at render)
   capsuleRow: {
     alignSelf: "center",
     marginTop: -14,

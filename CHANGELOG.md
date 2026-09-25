@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-09-25 — Card pills follow the theme (dark-mode fix)
+
+`apps/mobile/src/components/ItemCard.js`: the two split capsules (logo pill, action
+pill) were hard-coded white. In light mode they matched the card and read as notches cut
+into the image edge — the intended look; in dark mode the same white floated as capsules
+on the dark card. Both now take `colors.surface`, the card's own colour, so they are
+notches in both themes. Owner confirmed dark and light. Note for the record: the first
+version of this change was mistakenly built on a stale project-folder copy of the file
+(pre step-1), briefly re-introducing the double render; caught from the log, rebuilt on
+the committed copy before commit.
+
 ## 2026-09-25 — App icon: teal adaptive icon and matching splash (owner decision)
 
 Owner decision: display name stays **QuickRead**, Android package stays
