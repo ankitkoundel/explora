@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-09-25 — App icon: teal adaptive icon and matching splash (owner decision)
+
+Owner decision: display name stays **QuickRead**, Android package stays
+`com.quickread.app` (permanent once published). Icon background chosen after several
+preview rounds: **teal `#12B5C2`** — complement of the banana, keeps the monkey's brown
+outline crisp, and rare among common app colours (greens, reds/pinks/oranges, blues), so
+it is found quickly on a home screen. "For now; revisit if issues come up."
+
+`apps/mobile/app.config.js`: `icon` stays `logo_icon.png`, now a 1024 px teal square;
+new `android.adaptiveIcon` (foreground `adaptive-icon.png`, transparent monkey in the
+safe zone, background `#12B5C2`); new `splash` on the same teal. `logo_icon_source.png`
+is the original transparent 389 px monkey, kept as source. Known softness: all icons are
+upscaled from that 389 px source; a larger original later replaces them in one commit.
+A 512 px Play-listing icon was generated for the store form (kept outside the repo).
+Icon and splash change only in a new native build.
+
 ## 2026-09-25 — Phase 4 begins: backend hosted on Render; clients pointed at it
 
 The Node backend now runs on the internet instead of the owner's PC. This was the one

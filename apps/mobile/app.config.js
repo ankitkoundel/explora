@@ -23,13 +23,28 @@ const list = (v) =>
 module.exports = {
   name: "QuickRead",
   slug: "quickread",
-  icon: "./src/assets/logo_icon.png", // favicon/app icon
+  // App icon (2026-09-25): teal #12B5C2 background, chosen for contrast with the
+  // monkey/banana and for being rare among common app colours (greens, reds, blues).
+  // logo_icon.png is the square legacy/iOS/web icon; Android uses the adaptive pair
+  // below. logo_icon_source.png (transparent monkey, 389 px) is the source artwork.
+  icon: "./src/assets/logo_icon.png",
   scheme: "quickread",
   version: "1.0.0",
 
   // Android identity - required by EAS Build. Permanent once published.
   android: {
     package: "com.quickread.app",
+    adaptiveIcon: {
+      foregroundImage: "./src/assets/adaptive-icon.png",
+      backgroundColor: "#12B5C2",
+    },
+  },
+
+  // Splash: same teal so the launch feels continuous with the icon.
+  splash: {
+    image: "./src/assets/adaptive-icon.png",
+    resizeMode: "contain",
+    backgroundColor: "#12B5C2",
   },
 
   extra: {
