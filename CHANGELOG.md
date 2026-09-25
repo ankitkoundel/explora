@@ -1,5 +1,47 @@
 # CHANGELOG
 
+## 2026-09-25 — Phase 4 begins: backend hosted on Render; clients pointed at it
+
+The Node backend now runs on the internet instead of the owner's PC. This was the one
+item blocking a store release: `app.config.js` defaulted to `localhost`, so a release
+build made before today would only have worked on the owner's home Wi-Fi.
+
+**Hosting.** Render web service `explora-backend` (root `apps/backend`, `npm install`,
+`npm start`, free tier for now) at https://explora-backend-qqhu.onrender.com, connected
+to the existing MongoDB Atlas cluster (free tier, Mumbai; network access already allowed
+`0.0.0.0/0`) and the existing `explora-content` S3 bucket. No code change was needed:
+`server.js` already read `PORT`, CORS from `ADMIN_ORIGINS`, and every secret from the
+environment. Environment variables were imported from `apps/backend/.env`; a duplicate
+`MONGO_URI` and the fixed `PORT` were removed before deploy. Auto-deploys on push to
+`main`.
+
+**Verified end to end.** Reads from a browser outside the LAN (`/api/v1/segments`,
+`/api/v1/content/believe`). Admin panel pointed at Render via `apps/admin/.env`
+(`VITE_API_BASE`): login, dashboard stats (66 items), and a single-image upload
+(`ZZTEST Render upload`) whose image and thumbnail landed in S3 through Render. Phone
+dev build via the new `npm run dev:hosted`: sections, content and images all from the
+hosted stack; API requests 340–740 ms over Wi-Fi. One transient "Network Error" on the
+first attempt, not reproduced — most likely the free instance waking.
+
+**Repo changes (this commit):** `apps/mobile/eas.json` — `preview` and `production`
+profiles set `API_BASE` to the Render URL, so release builds are hosted-by-default;
+`apps/mobile/package.json` — `dev:hosted` script; `docs/RUNBOOK.md` — first real version
+(where things run, deploy, rollback, env var names, client pointing, TODOs for Sentry,
+uptime, backups, Node pinning); PLAN status.
+
+**Decisions and open items.** Owner is weighing Render Starter ($7/month, always-on)
+against self-managed AWS (Lightsail); the free tier stays until Play submission, and the
+decision is deferred. Not moving AWS resources to another account (2026-09-25). Noticed:
+Believe It or Not carries test items (`1222222222222`, "Sample Believe It or Not",
+`ZZTEST Render upload`) — a content-cleanup pass goes on the pre-launch checklist.
+Node version on Render (24.x default) differs from local; pin via `engines` before launch.
+
+**Store-ready path from here:** release build (EAS `production`) → real-connection
+measurement + regression sweep (Session B, includes REGRESSION 16 step 3) → Play Console
+(developer account, listing, content rating, data safety, hosted privacy policy) →
+internal test track → production. Deferred to after launch by owner decision 2026-09-24:
+multi-language + TTS, Google sign-in, auto-advance.
+
 ## 2026-09-24 — Section swipes: neighbour sections stay mounted; tab-bar highlight decoupled from the mount (REGRESSION 16, step 2 of 3)
 
 `apps/mobile/src/components/TabPager.js` only. JS-only, no native rebuild. Measured on

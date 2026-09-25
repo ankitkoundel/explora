@@ -1,7 +1,73 @@
 # Runbook
 
-**Status:** stub — filled in during Phase 4 (production deployment).
+**Status (2026-09-25):** backend deployed; the rest of Phase 4 (error tracking,
+uptime monitoring, background jobs) still to come. Sections marked *TODO* are not yet real.
 
-Will cover: how to deploy each app, environment variables per environment,
-how to roll back, where logs and errors live (Sentry), backup/restore of MongoDB,
-and the incident checklist.
+## Where things run
+
+| Piece | Where | Notes |
+|---|---|---|
+| Backend API (`apps/backend`) | Render web service `explora-backend`, region as created | https://explora-backend-qqhu.onrender.com — free tier at the moment (sleeps after ~15 min idle; first request then takes 30–60 s). Switch to the Starter plan before Play submission. |
+| Database | MongoDB Atlas `Cluster0`, free tier, AWS Mumbai (ap-south-1) | User `explora_admin` (readWrite). Network access allows `0.0.0.0/0`; the URI password is the protection. |
+| Images | AWS S3 bucket `explora-content`, eu-north-1 | Originals under `<segment>/`, thumbnails under `<segment>/thumbs/`. |
+| Admin panel (`apps/admin`) | Runs locally on the owner's PC (`http://localhost:3000`) | Not hosted yet. Points at Render via `apps/admin/.env`. |
+| Mobile app (`apps/mobile`) | EAS builds | `preview` and `production` profiles bake in the Render URL (see `eas.json`). |
+
+## Deploying the backend
+
+Render auto-deploys `main` on every `git push` (root directory `apps/backend`,
+build `npm install`, start `npm start`). Only changes under `apps/backend/` trigger a
+deploy. Watch it: Render dashboard → `explora-backend` → **Events** / **Logs**. A good
+deploy ends with `MongoDB connected` and `Your service is live`.
+
+**Environment variables** (Render → service → Environment). Names only; values live in
+`apps/backend/.env` on the owner's PC and in Render, nowhere else:
+`MONGO_URI`, `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_ORIGINS`,
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_BUCKET_NAME`,
+`BULK_HTTP_TIMEOUT_MS`, `BULK_HTTP_RETRIES`, `BULK_HTTP_RETRY_DELAY_MS`, `LOG_LEVEL`.
+Do **not** set `PORT` — Render assigns it. `ADMIN_ORIGINS` is `http://localhost:3000`
+while the admin runs locally; add the hosted admin origin (comma-separated) when the
+admin is deployed. Changing a variable redeploys automatically.
+
+**Node version:** Render currently uses its default (24.x at the time of writing). *TODO:*
+pin with an `engines.node` field in `apps/backend/package.json` matching the version used
+locally, so the two cannot drift.
+
+## Rolling back the backend
+
+Render → `explora-backend` → **Events** → find the previous successful deploy → **Rollback
+to this deploy**. Takes about a minute. Then fix forward on `main`.
+
+## Pointing the clients at a server
+
+- **Admin:** `apps/admin/.env` → `VITE_API_BASE=https://explora-backend-qqhu.onrender.com`
+  (or `http://localhost:5000` for a local backend). Restart the admin after changing it;
+  Vite reads `.env` only at start. Log in again — tokens are per server.
+- **Mobile, dev build:** `npm run dev:hosted` (Render) or `npm run dev:debug` (local
+  backend on the LAN IP) from `apps/mobile`. The phone still needs the PC's bundler
+  over Wi-Fi; only the API address changes.
+- **Mobile, release/preview build:** `API_BASE` comes from `eas.json` — no env needed.
+
+## Checking the hosted API by hand
+
+- `GET /api/v1/segments` — six sections with labels.
+- `GET /api/v1/content/<segment>?limit=2` — items with S3 image URLs.
+- A wrong path returns Express's plain "Cannot GET …" — that still proves the phone
+  reached the server.
+
+## Logs and errors
+
+Render → `explora-backend` → **Logs** (live tail, pino JSON lines plus the emoji startup
+lines). *TODO:* Sentry for error tracking; uptime monitor (Render sleeps the free tier, so
+an external pinger would also keep it awake — decide deliberately, don't do it by accident).
+
+## Database backup / restore
+
+*TODO.* Atlas free tier has no automated backups. Before launch: either upgrade to a tier
+with backups or schedule `mongodump` from the owner's PC.
+
+## Incident checklist
+
+*TODO.* First cut: (1) Render Logs for the error; (2) Atlas → Metrics for connection
+count and storage (512 MB cap on the free tier); (3) S3 for missing images; (4) roll back
+if a deploy caused it.

@@ -513,6 +513,14 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
   10k docs/segment (local benchmark), no client-visible regressions.
 
 ### Phase 4 — Production deployment (fixes F8, F11, F20; enables real users)
+- **STARTED 2026-09-25:** backend live on Render (free tier) at
+  https://explora-backend-qqhu.onrender.com; Atlas + S3 unchanged; release build
+  profiles point at it; `docs/RUNBOOK.md` is real. Still open in this phase: Render paid
+  plan (owner decision pending, Render vs AWS Lightsail), admin hosting, Sentry, uptime,
+  Atlas backups, Node version pin, Redis/TTL progress store, streaming bulk upload.
+- **Store-ready sequence (owner decision 2026-09-24, everything else in reserve):**
+  release build → Session B measurement + sweep → Play Console paperwork → internal
+  track → production. Pre-launch content cleanup: delete ZZTEST/sample/numeric test items.
 - Owner decision: final app name (Explora vs QuickRead) → configs updated.
 - Deploy backend (Render/Railway/Fly.io to start), MongoDB Atlas, S3 + CloudFront CDN for
   images; admin to Vercel/Netlify; mobile via EAS builds.
