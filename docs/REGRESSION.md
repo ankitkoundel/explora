@@ -364,6 +364,17 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+17. **~~App opened blank when the startup fetch failed~~ — FIXED 2026-10-02.** The
+    section list was fetched once at startup with no retry, no error state and no
+    saved copy, so a sleeping server or bad signal left a blank page until force-close.
+    Now saved on the phone and read first; first launch retries with a Connecting…
+    screen, then Can't reach QuickRead + Retry. Checks (fresh install, phone bundler
+    only, backend OFF): Connecting… then Can't reach QuickRead; start the backend, tap
+    Retry → loads; stop the backend, close and reopen → opens straight from the saved
+    list with no Connecting screen. On a release/preview build the equivalent is: first
+    open after a long idle on the free Render tier shows Connecting… and then loads,
+    never a blank page.
+
 16. **Section swipes feel sticky — MEASURED 2026-09-21, REAL; steps 1 and 2 of 3
     DONE (2026-09-23 / 2026-09-24).** Cause: only the active section was mounted
     (TabPager rendered blank neighbours), so every section swipe landed on a white

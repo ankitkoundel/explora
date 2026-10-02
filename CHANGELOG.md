@@ -1,5 +1,45 @@
 # CHANGELOG
 
+## 2026-10-02 — Startup no longer blank when the server is slow or unreachable; icon crop fix
+
+**Found on the first preview APK (2026-09-25), on mobile data with no PC involved.** Warm
+open ≈ 3 s, swipes smooth. But after 20 minutes idle (Render's free instance asleep) the
+app opened to a blank page with only the search bar and never recovered; a force-close
+worked only because Render had woken by then. Same cause as the "transient" Network Error
+seen the same morning on `dev:hosted` — that earlier diagnosis was wrong.
+
+**Cause.** Content was cached on the phone, but the SECTION LIST was not, and the startup
+fetch ran once with no retry and no error state (`Promise.all` in TabPager's boot effect;
+the rejection went unhandled — the "Uncaught (in promise)" in the log). No list → no tabs
+→ blank.
+
+**Fix — `apps/mobile/src/hooks/useSegments.js`, `apps/mobile/src/components/TabPager.js`:**
+- Section and category lists are saved on the phone after every successful fetch
+  (`meta:v1:segments`, `meta:v1:categories`; outside the feed-cache prefix so the pruner
+  never drops them) and read back at startup — a returning reader opens instantly even
+  with the server asleep or no signal.
+- When opened from the saved list, the app refreshes it in the background for the NEXT
+  launch only; the tab bar is not reshuffled mid-session (ADR-014). Cost: an admin change
+  to sections or categories reaches a returning reader one launch later.
+- First launch ever (nothing saved): `fetchSegmentsPatiently` retries on a 0/3/6/10/15/20 s
+  schedule (covers a free-tier Render wake-up), with a "Connecting…" screen; if every
+  attempt fails, "Can't reach QuickRead" with a Retry button that re-runs startup.
+
+**Verified on a fresh development build** (fresh install = true first launch): server
+off → Connecting… → Can't reach QuickRead; Retry starts a new round of attempts (log);
+with the server reachable the app loads and the list is saved; server off again → app
+opens straight from the saved list, cached sections browsable. Testing hit one snag: the
+PC's LAN address had moved from .194 to .195 (router lease), so the dev scripts pointed
+at nothing — `apps/mobile/package.json` `dev`/`dev:debug` updated to `192.168.31.195`.
+A router DHCP reservation for the PC would stop this recurring (optional).
+
+**Icon crop.** The first preview APK showed the monkey clipped by the launcher's mask.
+`adaptive-icon.png` regenerated with the monkey at 50% of the canvas (was 62%), inside
+Android's safe zone. Visible from the next native build.
+
+**Also:** the old development build had expired on EAS; a new one was built
+(`eas build --profile development`) and carries the teal icon and splash.
+
 ## 2026-09-25 — Card pills follow the theme (dark-mode fix)
 
 `apps/mobile/src/components/ItemCard.js`: the two split capsules (logo pill, action

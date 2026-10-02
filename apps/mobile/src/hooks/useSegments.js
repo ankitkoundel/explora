@@ -58,6 +58,57 @@ function dedupe(key, fn) {
 let segmentsCache = null; // { list, ts }
 let categoriesCache = null; // { items, ts }
 
+// ---- Section/category list on disk (2026-09-25, launch fix) -----------------
+// Content was already cached on disk, but the SECTION LIST was not: if the one
+// startup fetch failed (server asleep, bad signal), the app had nothing to draw
+// and stayed blank with only the Search page. Measured on the preview build: a
+// first open after 20 min idle on Render's free tier never recovered until the
+// app was force-closed. The list is now saved after every successful fetch and
+// read back at boot, so the app opens from the saved copy immediately.
+// Prefix is outside DISK_PREFIX on purpose: the feed-cache pruner must not drop it.
+const META_SEGMENTS_KEY = "meta:v1:segments";
+const META_CATEGORIES_KEY = "meta:v1:categories";
+
+function saveMeta(key, value) {
+  AsyncStorage.setItem(key, JSON.stringify({ value, ts: Date.now() })).catch(() => {});
+}
+
+export async function loadMetaFromDisk() {
+  try {
+    const [[, rawSegs], [, rawCats]] = await AsyncStorage.multiGet([
+      META_SEGMENTS_KEY,
+      META_CATEGORIES_KEY,
+    ]);
+    const segments = rawSegs ? JSON.parse(rawSegs)?.value : null;
+    if (!Array.isArray(segments) || !segments.length) return null;
+    const categories = rawCats ? JSON.parse(rawCats)?.value : null;
+    return { segments, categories: Array.isArray(categories) ? categories : [] };
+  } catch {
+    return null;
+  }
+}
+
+// First launch ever (nothing on disk) with the server slow or unreachable:
+// retry instead of giving up after one attempt. The schedule covers a free-tier
+// Render wake-up (30–60 s) with margin; each attempt is itself bounded by the
+// API client's timeout. Returns the list, or null after the last attempt.
+const SEGMENT_RETRY_DELAYS_MS = [0, 3000, 6000, 10000, 15000, 20000];
+
+export async function fetchSegmentsPatiently({ isCancelled = () => false } = {}) {
+  for (let i = 0; i < SEGMENT_RETRY_DELAYS_MS.length; i++) {
+    if (SEGMENT_RETRY_DELAYS_MS[i]) {
+      await new Promise((r) => setTimeout(r, SEGMENT_RETRY_DELAYS_MS[i]));
+    }
+    if (isCancelled()) return null;
+    try {
+      return await fetchSegments();
+    } catch (e) {
+      warn("useSegments", `Segments attempt ${i + 1} failed`, e?.message);
+    }
+  }
+  return null;
+}
+
 export async function fetchSegments() {
   if (segmentsCache && Date.now() - segmentsCache.ts < META_FRESH_MS) return segmentsCache.list;
   return dedupe("segments", async () => {
@@ -65,6 +116,7 @@ export async function fetchSegments() {
     const t0 = Date.now();
     const list = await getSegments(); // already { key, label, position }, ordered
     segmentsCache = { list, ts: Date.now() };
+    if (list.length) saveMeta(META_SEGMENTS_KEY, list);
     log("useSegments", `Segments(v1) in ${Date.now() - t0}ms -> ${list.length}`);
     return list;
   });
@@ -87,6 +139,7 @@ export async function fetchCategories() {
         position: c.position ?? i,
       }));
       categoriesCache = { items, ts: Date.now() };
+      saveMeta(META_CATEGORIES_KEY, items);
       log("useSegments", `Categories(v1) in ${Date.now() - t0}ms -> ${items.length}`);
       return items;
     } catch (e) {

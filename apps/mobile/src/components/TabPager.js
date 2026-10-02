@@ -3,6 +3,7 @@ import { Feather } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   BackHandler,
   Image,
   Keyboard,
@@ -25,7 +26,13 @@ import PagerView from "react-native-pager-view";
 // static asset on a different code path and showed no symptom — move it too
 // if it ever blinks.
 import { Image as ExpoImage } from "expo-image";
-import { fetchCategories, fetchSegments, preloadSegment } from "../hooks/useSegments";
+import {
+  fetchCategories,
+  fetchSegments,
+  fetchSegmentsPatiently,
+  loadMetaFromDisk,
+  preloadSegment,
+} from "../hooks/useSegments";
 import { onVerticalDragging } from "../utils/gestureBus";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
@@ -374,6 +381,12 @@ function TabPagerImpl() {
   const [horizontalEnabled, setHorizontalEnabled] = useState(true);
   useEffect(() => onVerticalDragging((v) => setHorizontalEnabled(!v)), []);
   const bootDone = useRef(false); // gates persistence until restore has run
+  // Startup state (2026-09-25): "loading" (reading the saved section list, a few
+  // ms, nothing shown), "connecting" (no saved list yet — first launch — and the
+  // server is being reached, with retries), "failed" (retries exhausted — show a
+  // Retry button), "ready". bootAttempt re-runs the boot effect on Retry.
+  const [bootState, setBootState] = useState("loading");
+  const [bootAttempt, setBootAttempt] = useState(0);
   const [index, setIndex] = useState(1);
 
   // TAB-BAR / MOUNT SPLIT (2026-09-23, REGRESSION 16 step 2).
@@ -472,8 +485,31 @@ function TabPagerImpl() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [segList, cats] = await Promise.all([fetchSegments(), fetchCategories()]);
+      // 1) Saved list first: opens instantly even if the server is asleep or the
+      //    phone is offline. 2) No saved list (first launch): reach the server
+      //    patiently, showing "Connecting…", then Retry if it never answers.
+      // Before this, a single failed fetch left the app blank for good.
+      let segList;
+      let cats;
+      let fromDisk = false;
+      const disk = await loadMetaFromDisk();
       if (!mounted) return;
+      if (disk) {
+        segList = disk.segments;
+        cats = disk.categories;
+        fromDisk = true;
+      } else {
+        setBootState("connecting");
+        segList = await fetchSegmentsPatiently({ isCancelled: () => !mounted });
+        if (!mounted) return;
+        if (!segList) {
+          setBootState("failed");
+          return;
+        }
+        cats = await fetchCategories(); // never throws; [] on failure
+        if (!mounted) return;
+      }
+      setBootState("ready");
 
       const pos = {};
       segList.forEach((s, i) => (pos[s.key] = i));
@@ -550,9 +586,18 @@ function TabPagerImpl() {
       }, 0);
 
       bootDone.current = true;
+
+      // Opened from the saved list: refresh it in the background for the NEXT
+      // launch. This session keeps the saved list — the tab bar must not
+      // reshuffle under the reader (ADR-014). Admin changes to sections or
+      // categories therefore reach a returning reader on their next open.
+      if (fromDisk) {
+        fetchSegments().catch(() => {});
+        fetchCategories();
+      }
     })();
     return () => { mounted = false; };
-  }, [computeVisible]);
+  }, [computeVisible, bootAttempt]);
 
   useEffect(() => {
     if (!segsAll.length) return;
@@ -834,6 +879,37 @@ function TabPagerImpl() {
         })}
       </PagerView>
 
+      {/* ---- Startup: connecting / can't reach server (first launch only) ---- */}
+      {(bootState === "connecting" || bootState === "failed") && (
+        <View style={[StyleSheet.absoluteFill, styles.bootWrap, { backgroundColor: colors.background }]}>
+          {bootState === "connecting" ? (
+            <>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={[styles.bootTitle, { color: colors.text }]}>Connecting…</Text>
+              <Text style={[styles.bootSub, { color: colors.mutedText }]}>
+                The first open can take up to a minute.
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={[styles.bootTitle, { color: colors.text }]}>Can't reach QuickRead</Text>
+              <Text style={[styles.bootSub, { color: colors.mutedText }]}>
+                Check your connection and try again.
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setBootState("loading");
+                  setBootAttempt((n) => n + 1);
+                }}
+                style={[styles.bootBtn, { backgroundColor: colors.primary }]}
+              >
+                <Text style={styles.bootBtnText}>Retry</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      )}
+
       {/* ---- Top stripe of tab names (visible on feed pages only) ---- */}
       {index >= 1 && (
         <View pointerEvents="box-none" style={styles.stripeWrap}>
@@ -1006,6 +1082,17 @@ export default memo(TabPagerImpl);
 
 /* ---------------- styles ---------------- */
 const styles = StyleSheet.create({
+  bootWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+    zIndex: 50,
+    elevation: 50,
+  },
+  bootTitle: { fontSize: 18, fontWeight: "700", marginTop: 16, textAlign: "center" },
+  bootSub: { fontSize: 14, marginTop: 6, textAlign: "center" },
+  bootBtn: { marginTop: 20, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 24 },
+  bootBtnText: { color: "#fff", fontSize: 16, fontWeight: "700" },
   gridWrap: {
     padding: 10,
     flexDirection: "row",
