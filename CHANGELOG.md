@@ -1,5 +1,61 @@
 # CHANGELOG
 
+## 2026-10-03 — Seen cards go to the back; caught-up toast (owner decision 2026-10-02)
+
+Replaces the never-wired hide-seen idea, recorded as "OFF at launch" on 2026-09-18 and
+reversed by the owner on 2026-10-02. With 2–30 items per section, hiding seen cards would
+empty sections within a visit or two; moving them behind the unseen ones never does.
+
+**Behaviour.**
+- A card counts as seen after 1.5 s on screen in the section the reader is looking at
+  (a quick flick does not count). Per segment, per phone, kept until uninstall; capped
+  at 500 per segment.
+- Whenever a list is laid out — first open, return to a section, disk hydration,
+  pull-to-refresh — unseen cards come first and seen ones form a tail; each group keeps
+  its own order (stable split). News stays newest-first inside both groups.
+- Pull-to-refresh shuffles (outside News) BEFORE the split, so each group is shuffled
+  separately and a seen card never returns to the top (owner condition).
+- The order never changes while the reader is in a list — only at those layout moments —
+  so no card moves under a finger.
+- Load-more is also triggered three cards before the seen tail; new unseen cards are
+  inserted before it (or appended, if the reader is already in the tail).
+- Toast, every time the reader arrives at the end of a section moving forward (the first
+  seen card, or the last card when nothing is seen) — owner chose "every time" after
+  testing once-per-session:
+  "This one's finished! 🐒 / Swipe sideways for more to explore. Stay curious."
+  When no other section has anything new (reached its end this session, or fully loaded
+  and all seen): "You've read everything! 🐒 / Time to rest your eyes. We'll have more
+  soon."
+- Saved (bookmarks) mode is never reordered and never marks cards.
+
+**Files.** `apps/mobile/src/utils/seen.js` (rewritten: in-memory sets primed from disk,
+debounced persist that merges with the disk copy, old API kept);
+`apps/mobile/src/utils/activeSegment.js` (new: which section is on screen — neighbours
+are mounted since REGRESSION 16 step 2 and must not mark their card 0; a module store,
+not a context, so a section swipe re-renders nothing); `apps/mobile/src/hooks/useSegments.js`
+(`orderForReader`, `tailStart`, tail-aware `loadMore`, `hasUnseenElsewhere`,
+`markSectionFinished`, known segment keys); `apps/mobile/src/components/TabPager.js`
+(primes seen sets before sections mount; reports the active section);
+`apps/mobile/src/components/SegmentPager.js` (dwell timer, toast, load-more before tail).
+
+**Found and fixed during testing.** The "read everything" check first looked at each
+section's cached first page; long sections (News 27, Tell Me Why 30) always report more
+pages, so the toast could never appear. Now a section also counts as done once the reader
+reached its end in this session.
+
+**Verified on the development build (owner):** seen cards move to the back after a full
+restart; the section toast appears on reaching the end, every time; the
+"read everything" toast appears in the last section finished; pull-to-refresh (Movie
+Minute, three pulls) keeps the seen card last while the others shuffle.
+
+**Not changed:** `SEEN_ENABLED` in `app.config.js` is still not read by anything — the
+feature is always on. Remove the flag in a later tidy-up.
+
+**Dev environment, for the record:** the phone could not reach the PC's bundler
+(`ERR_ADDRESS_UNREACHABLE`) after a router restart; the Windows Wi-Fi profile needed to be
+**Private**. A fresh development build was made (`eas build --profile development`) because
+the earlier one had expired on EAS. Both noted in RUNBOOK.
+
 ## 2026-10-02 — Startup no longer blank when the server is slow or unreachable; icon crop fix
 
 **Found on the first preview APK (2026-09-25), on mobile data with no PC involved.** Warm

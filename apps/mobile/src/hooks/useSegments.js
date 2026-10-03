@@ -11,6 +11,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getBookmarks } from "../utils/bookmarks";
+import { getSeenSync } from "../utils/seen";
 import { getSegments, getCategories, listContent } from "../api/v1";
 import { log, warn } from "../utils/logger";
 import { markDataReady, markFetch } from "../utils/perf";
@@ -69,6 +70,13 @@ let categoriesCache = null; // { items, ts }
 const META_SEGMENTS_KEY = "meta:v1:segments";
 const META_CATEGORIES_KEY = "meta:v1:categories";
 
+// Every segment key the app knows about, from the saved list or the network.
+// Used to tell "this section is finished" from "everything is finished".
+let knownSegmentKeys = [];
+function rememberSegmentKeys(list) {
+  if (Array.isArray(list) && list.length) knownSegmentKeys = list.map((s) => s?.key).filter(Boolean);
+}
+
 function saveMeta(key, value) {
   AsyncStorage.setItem(key, JSON.stringify({ value, ts: Date.now() })).catch(() => {});
 }
@@ -81,6 +89,7 @@ export async function loadMetaFromDisk() {
     ]);
     const segments = rawSegs ? JSON.parse(rawSegs)?.value : null;
     if (!Array.isArray(segments) || !segments.length) return null;
+    rememberSegmentKeys(segments);
     const categories = rawCats ? JSON.parse(rawCats)?.value : null;
     return { segments, categories: Array.isArray(categories) ? categories : [] };
   } catch {
@@ -116,6 +125,7 @@ export async function fetchSegments() {
     const t0 = Date.now();
     const list = await getSegments(); // already { key, label, position }, ordered
     segmentsCache = { list, ts: Date.now() };
+    rememberSegmentKeys(list);
     if (list.length) saveMeta(META_SEGMENTS_KEY, list);
     log("useSegments", `Segments(v1) in ${Date.now() - t0}ms -> ${list.length}`);
     return list;
@@ -274,6 +284,58 @@ async function pruneDisk() {
   }
 }
 
+/* -------------------------- seen goes to the back -------------------------- */
+// Owner decision 2026-10-02. Whenever a list is LAID OUT — first open, return
+// to a section, disk hydration, pull-to-refresh — unseen cards come first and
+// seen ones form a tail, each group keeping its own order (a stable split).
+// So News stays newest-first inside both groups, and a pull-to-refresh shuffle
+// (applied before the split) shuffles each group separately: a seen card can
+// never come back to the top. The order is never changed while a reader is in
+// the list — only at those layout moments — so no card moves under a finger.
+// `tailStart` = index of the first seen card (= length when none are seen).
+// Saved mode (bookmarks) is the reader's own list and is never reordered.
+const idOf = (it) => String(it?._id || it?.id || "");
+
+function orderForReader(segmentKey, params, list) {
+  const arr = Array.isArray(list) ? list : [];
+  if (params.saved) return { items: arr, tailStart: arr.length };
+  const seen = getSeenSync(segmentKey);
+  if (!seen.size) return { items: arr, tailStart: arr.length };
+  const unseen = [];
+  const seenTail = [];
+  for (const it of arr) (seen.has(idOf(it)) ? seenTail : unseen).push(it);
+  return { items: [...unseen, ...seenTail], tailStart: unseen.length };
+}
+
+// Sections the reader has scrolled to the end of in this app session. The
+// cached first page alone cannot answer "finished?" for a long section — its
+// later pages are never cached, so it always reports more to come (owner test
+// 2026-10-03: the "read everything" toast could never appear).
+const finishedSections = new Set();
+export function markSectionFinished(segmentKey) {
+  if (segmentKey) finishedSections.add(segmentKey);
+}
+
+/**
+ * Does any OTHER section still have something new? Picks the toast wording
+ * ("this one's finished — swipe sideways" vs "you've read everything").
+ * A section counts as done if the reader reached its end this session, or if
+ * its whole list is loaded and every card is seen. Otherwise — not loaded,
+ * more pages on the server, unseen cards — it counts as having something new:
+ * never tell a reader there is nothing left when we cannot know that.
+ */
+export function hasUnseenElsewhere(currentKey) {
+  for (const k of knownSegmentKeys) {
+    if (k === currentKey || finishedSections.has(k)) continue;
+    const entry = memoryCache.get(cacheKeyFor(k, {}));
+    if (!entry) return true;
+    if (entry.hasMore) return true;
+    const seen = getSeenSync(k);
+    if ((entry.items || []).some((it) => !seen.has(idOf(it)))) return true;
+  }
+  return false;
+}
+
 /* ------------------------- last-shown per segment ------------------------- */
 // Layer 3 completion (2026-08-27). Keep-previous-on-filter-change originally
 // lived inside the hook instance — which works only if the component SURVIVES
@@ -312,7 +374,20 @@ export function useSegments(segmentKey, rawParams = {}) {
       }
     }
   }
-  const [items, setItems] = useState(() => mountEntryRef.current?.items || []);
+  const mountOrderRef = useRef(null);
+  if (mountOrderRef.current === null) {
+    mountOrderRef.current = orderForReader(segmentKey, params, mountEntryRef.current?.items || []);
+  }
+  const [items, setItems] = useState(() => mountOrderRef.current.items);
+  const [tailStart, setTailStart] = useState(() => mountOrderRef.current.tailStart);
+  const tailStartRef = useRef(tailStart);
+  tailStartRef.current = tailStart;
+  // Lay a list out for the reader (see "seen goes to the back").
+  const showList = (list) => {
+    const o = orderForReader(segmentKey, params, list);
+    setItems(o.items);
+    setTailStart(o.tailStart);
+  };
   const [hasMore, setHasMore] = useState(() =>
     mountEntryRef.current && !mountStaleRef.current ? mountEntryRef.current.hasMore : true
   );
@@ -371,7 +446,7 @@ export function useSegments(segmentKey, rawParams = {}) {
       // caching it would show stale items right after un-saving one.
       if (params.saved) {
         const saved = await getBookmarks(segmentKey);
-        setItems(saved);
+        showList(saved);
         setHasMore(false);
         cursorRef.current = null;
         setStale(false);
@@ -399,7 +474,7 @@ export function useSegments(segmentKey, rawParams = {}) {
       // opts.shuffle (pull-to-refresh outside News): reorder BEFORE storing,
       // so screen, memory cache and disk cache all hold the same fresh order.
       const list = opts?.shuffle ? shuffleArray(res.items) : res.items;
-      setItems(list);
+      showList(list); // shuffle first, then the stable seen split
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;
       networkKeyRef.current = cacheKey; // a late disk read must not undo this
@@ -423,7 +498,7 @@ export function useSegments(segmentKey, rawParams = {}) {
       // Content that is NOT stale stays put: a failed background refresh of
       // the reader's own cards must never interrupt them.
       if (staleRef.current) {
-        setItems([]);
+        showList([]);
         setStale(false);
         cursorRef.current = null;
         log("useSegments", `Stale + fetch failed -> offline state for ${cacheKey}`);
@@ -445,7 +520,11 @@ export function useSegments(segmentKey, rawParams = {}) {
     }
   }, [cacheKey, fetchFirstPage]);
 
-  const loadMore = useCallback(async () => {
+  // `readerIndex` (optional): where the reader is. New unseen cards are
+  // inserted BEFORE the seen tail so they are met before any rerun — unless the
+  // reader is already in the tail, in which case everything is appended: cards
+  // must never shift under the one on screen.
+  const loadMore = useCallback(async ({ readerIndex } = {}) => {
     if (params.saved) return; // the local list is already complete
     // While stale cards are displayed, page 2 of the NEW key under the OLD
     // cards would interleave two filters' content. The window is sub-second;
@@ -456,7 +535,20 @@ export function useSegments(segmentKey, rawParams = {}) {
     setLoading(true);
     try {
       const res = await listContent(segmentKey, { ...apiParams(params), cursor: cursorRef.current });
-      setItems((prev) => [...prev, ...res.items]);
+      const prev = itemsRef.current;
+      const T = Math.min(tailStartRef.current, prev.length);
+      const have = new Set(prev.map(idOf));
+      const seen = getSeenSync(segmentKey);
+      const fresh = res.items.filter((it) => !have.has(idOf(it)));
+      const newUnseen = fresh.filter((it) => !seen.has(idOf(it)));
+      const newSeen = fresh.filter((it) => seen.has(idOf(it)));
+      const readerInTail = Number.isFinite(readerIndex) && readerIndex >= T && T < prev.length;
+      if (readerInTail) {
+        setItems([...prev, ...newUnseen, ...newSeen]);
+      } else {
+        setItems([...prev.slice(0, T), ...newUnseen, ...prev.slice(T), ...newSeen]);
+        setTailStart(T + newUnseen.length);
+      }
       setHasMore(res.hasMore);
       cursorRef.current = res.nextCursor;
     } catch (e) {
@@ -481,7 +573,7 @@ export function useSegments(segmentKey, rawParams = {}) {
     // Saved mode never reads the memory cache: un-saving an item must be
     // visible immediately on the next visit.
     if (params.saved) {
-      setItems([]);
+      showList([]);
       setHasMore(false);
       cursorRef.current = null;
       setError(null);
@@ -491,7 +583,7 @@ export function useSegments(segmentKey, rawParams = {}) {
     }
     const cached = memoryCache.get(cacheKey);
     if (cached) {
-      setItems(cached.items);
+      showList(cached.items);
       setHasMore(cached.hasMore);
       cursorRef.current = cached.nextCursor;
       setStale(false);
@@ -506,7 +598,7 @@ export function useSegments(segmentKey, rawParams = {}) {
       // via `stale`) instead of blanking — the fetch below replaces them. A
       // truly empty screen (first mount, no cache) keeps today's behaviour.
       if (itemsRef.current.length) setStale(true);
-      else setItems([]);
+      else showList([]);
       setHasMore(true);
       cursorRef.current = null;
       setSettled(false);
@@ -519,7 +611,7 @@ export function useSegments(segmentKey, rawParams = {}) {
       readDisk(cacheKey).then((entry) => {
         if (cancelled || !entry) return;
         if (networkKeyRef.current === cacheKey) return; // network already won
-        setItems(entry.items);
+        showList(entry.items);
         setHasMore(entry.hasMore);
         cursorRef.current = entry.nextCursor;
         memoryCache.set(cacheKey, entry); // original ts: stale on purpose
@@ -538,7 +630,7 @@ export function useSegments(segmentKey, rawParams = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
 
-  return { items, hasMore, loading, settled, stale, refreshing, error, reload, loadMore };
+  return { items, tailStart, hasMore, loading, settled, stale, refreshing, error, reload, loadMore };
 }
 
 export default useSegments;

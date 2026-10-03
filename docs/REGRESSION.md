@@ -364,6 +364,16 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+18. **Seen cards go to the back + caught-up toast — ADDED 2026-10-03 (owner decision).**
+    Checks: (a) Tell Me Why — stay 2 s on cards 1–3, force-close, reopen: those three
+    are no longer at the start; (b) Read Bites — swipe to card 2: "This one's finished!
+    🐒"; back up and down again: it shows again; (c) reach the end of every section in
+    one session: the last one shows "You've read everything! 🐒"; (d) Movie Minute —
+    2 s on card 1, pull to refresh three times: that card stays last every time while the
+    others shuffle; (e) a quick flick through cards marks nothing; (f) neighbouring
+    sections never mark their card 0 (only the section on screen marks); (g) saved
+    (bookmarks) mode is never reordered.
+
 17. **~~App opened blank when the startup fetch failed~~ — FIXED 2026-10-02.** The
     section list was fetched once at startup with no retry, no error state and no
     saved copy, so a sleeping server or bad signal left a blank page until force-close.

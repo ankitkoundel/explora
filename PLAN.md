@@ -66,7 +66,10 @@ Analysis on record in CHANGELOG 2026-08-31. Do not reopen these without the owne
   - Pull-to-refresh on non-news segments — DECIDED and DONE 2026-09-14: re-fetch THEN
     shuffle, and the shuffled order is the one cached (queue item D). News stays
     newest-first.
-  - Hide-seen system — DECIDED: stays OFF at launch. (The storage utility and
+  - Hide-seen system — SUPERSEDED 2026-10-02 by the owner: not hidden but "seen goes to
+    the back", with a caught-up toast; built and verified 2026-10-03 (CHANGELOG,
+    REGRESSION 18). Original note kept below for history.
+  - (2026-09-18) Hide-seen system — DECIDED: stays OFF at launch. (The storage utility and
     SEEN_ENABLED switch exist but nothing consumes them since the v1 rebuild — a light
     switch wired to no bulb. Rewiring needs the exhaustion case designed — recycle
     oldest-seen, never blank — and content volume to justify it.)

@@ -34,6 +34,8 @@ import {
   preloadSegment,
 } from "../hooks/useSegments";
 import { onVerticalDragging } from "../utils/gestureBus";
+import { setActiveSegment } from "../utils/activeSegment";
+import { primeSeen } from "../utils/seen";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
@@ -418,6 +420,12 @@ function TabPagerImpl() {
     return () => clearTimeout(t);
   }, [index]);
 
+  // Which section is on screen, for seen-marking (utils/activeSegment). Page 0
+  // is Search: no section is active there.
+  useEffect(() => {
+    setActiveSegment(index >= 1 ? segsVisible[index - 1]?.key ?? null : null);
+  }, [index, segsVisible]);
+
   const [profileOpen, setProfileOpen] = useState(false);
 
   // Search overlay + state
@@ -509,6 +517,10 @@ function TabPagerImpl() {
         cats = await fetchCategories(); // never throws; [] on failure
         if (!mounted) return;
       }
+      // Seen sets must be in memory before any section lays out its list
+      // (the feed hook orders synchronously) — a few small storage reads.
+      await primeSeen(segList.map((sg) => sg.key));
+      if (!mounted) return;
       setBootState("ready");
 
       const pos = {};

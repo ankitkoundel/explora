@@ -48,6 +48,23 @@ to this deploy**. Takes about a minute. Then fix forward on `main`.
   over Wi-Fi; only the API address changes.
 - **Mobile, release/preview build:** `API_BASE` comes from `eas.json` — no env needed.
 
+## Dev setup gotchas (phone ↔ PC)
+
+- **The PC's LAN address moves** when the router reassigns it (seen: `.194` → `.195`).
+  `apps/mobile/package.json` `dev` / `dev:debug` hard-code it in `API_BASE`; update both
+  after checking `ipconfig`. A DHCP reservation for the PC in the router stops this.
+- **Phone gets `ERR_ADDRESS_UNREACHABLE` / "Host unreachable"** for
+  `http://<pc-ip>:8081/status` while the PC can ping the phone: Windows is blocking
+  incoming connections. Settings → Network & internet → Wi-Fi → (network) → Network
+  profile type → **Private**. If still blocked: "Allow an app through Windows Firewall"
+  → Node.js → tick Private (not Public). Happened after a router restart.
+- **Development build expired on EAS** (old download no longer listed): rebuild with
+  `eas build --profile development --platform android` from `apps/mobile`, reuse the
+  existing keystore. Installing it replaces any preview APK (same package) and resets
+  local data on the phone.
+- **Which app is running?** The dev build prints `Android Bundled …` in the bundler
+  window on open; a preview/release APK never does and ignores local code changes.
+
 ## Checking the hosted API by hand
 
 - `GET /api/v1/segments` — six sections with labels.

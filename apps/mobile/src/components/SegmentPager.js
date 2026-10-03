@@ -1,8 +1,9 @@
 // src/components/SegmentPager.js
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   Platform,
   RefreshControl,
   Image as RNImage,
@@ -16,7 +17,9 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import PagerView from "react-native-pager-view";
-import useSegmentList from "../hooks/useSegments";
+import useSegmentList, { hasUnseenElsewhere, markSectionFinished } from "../hooks/useSegments";
+import { markSeen } from "../utils/seen";
+import { subscribeActiveSegment } from "../utils/activeSegment";
 import { useFeedMode } from "../context/FeedMode";
 import { log } from "../utils/logger";
 import { emitDt } from "../utils/perfBus";
@@ -31,6 +34,26 @@ const TOP_SAFE_PAD =
   Platform.OS === "android"
     ? Math.max(StatusBar.currentHeight ?? 24, 24)
     : 24;
+
+// SEEN GOES TO THE BACK (owner decision 2026-10-02). A card counts as seen once
+// the reader has stayed on it this long in the section on screen — a quick
+// flick past does not count. Ordering itself lives in the feed hook.
+const SEEN_DWELL_MS = 1500;
+
+// "Caught up" toast (owner wording). Shown EVERY time the reader arrives at the
+// end of a section moving forward — owner decision 2026-10-03, after testing a
+// once-per-session version.
+const TOAST_MS = 3000;
+const TOAST_TEXT = {
+  section: {
+    title: "This one's finished! 🐒",
+    sub: "Swipe sideways for more to explore. Stay curious.",
+  },
+  everything: {
+    title: "You've read everything! 🐒",
+    sub: "Time to rest your eyes. We'll have more soon.",
+  },
+};
 
 async function incUsage(segKey) {
   try {
@@ -76,7 +99,7 @@ export default function SegmentPager({
 
   // v1 contract (2B): plain params — the legacy wrapper object and the dead
   // viewability callback are gone (audit A5/A7).
-  const { items, loading, settled, stale, error, reload, loadMore } =
+  const { items, tailStart, hasMore, loading, settled, stale, error, reload, loadMore } =
     useSegmentList(segmentKey, mergedBaseParams);
 
   const pagerRef = useRef(null);
@@ -237,6 +260,68 @@ export default function SegmentPager({
   // If this pager unmounts mid-drag (segment hidden, data replaced), release
   // the horizontal lock — the axis must never stay frozen.
   useEffect(() => () => setVerticalDragging(false), []);
+
+  // ---- Seen marking -------------------------------------------------------
+  // Only the section ON SCREEN marks cards: neighbours are mounted too and sit
+  // on their card 0 unseen. Refs + an imperative timer, so becoming active or
+  // inactive never re-renders this pager (see utils/activeSegment).
+  const activeRef = useRef(false);
+  const seenTimerRef = useRef(null);
+  const liveRef = useRef({ data: [], index: 0, savedMode: false, stale: false });
+  liveRef.current = { data, index, savedMode, stale };
+  const armSeenTimer = useCallback(() => {
+    clearTimeout(seenTimerRef.current);
+    const { data: d, index: i, savedMode: sm, stale: st } = liveRef.current;
+    if (!activeRef.current || sm || st) return;
+    const id = String(d[i]?._id || d[i]?.id || "");
+    if (!id) return;
+    seenTimerRef.current = setTimeout(() => markSeen(segmentKey, id), SEEN_DWELL_MS);
+  }, [segmentKey]);
+  useEffect(
+    () =>
+      subscribeActiveSegment((key) => {
+        const isActive = key === segmentKey;
+        if (isActive === activeRef.current) return;
+        activeRef.current = isActive;
+        armSeenTimer();
+      }),
+    [segmentKey, armSeenTimer]
+  );
+  useEffect(() => {
+    armSeenTimer();
+  }, [index, data, savedMode, stale, armSeenTimer]);
+  useEffect(() => () => clearTimeout(seenTimerRef.current), []);
+
+  // ---- Caught-up toast ----------------------------------------------------
+  const toastOpacity = useRef(new Animated.Value(0)).current;
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+  const showToast = useCallback((kind) => {
+    setToast(TOAST_TEXT[kind]);
+    clearTimeout(toastTimerRef.current);
+    toastOpacity.setValue(0);
+    Animated.timing(toastOpacity, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+    toastTimerRef.current = setTimeout(() => {
+      Animated.timing(toastOpacity, { toValue: 0, duration: 250, useNativeDriver: true }).start(
+        () => setToast(null)
+      );
+    }, TOAST_MS);
+  }, [toastOpacity]);
+  useEffect(() => () => clearTimeout(toastTimerRef.current), []);
+  // Called on every page change with the page the reader came from. The END of
+  // a section is the first seen card (where the reruns begin) or, when there is
+  // no seen tail, the last card. The toast fires each time the reader ARRIVES
+  // there moving forward — swiping back up and down again shows it again.
+  // While more pages exist, loadMore (triggered before the tail, below) slots
+  // new unseen cards in first, so the toast never fires early.
+  const prevIndexRef = useRef(0);
+  const maybeToast = (i, prev) => {
+    if (savedMode || stale || hasMore || data.length < 2) return;
+    const end = tailStart > 0 && tailStart < data.length ? tailStart : data.length - 1;
+    if (!(prev < end && i >= end)) return;
+    markSectionFinished(segmentKey);
+    showToast(hasUnseenElsewhere(segmentKey) ? "section" : "everything");
+  };
 
   // focusItemId seek logic...
   const seekState = useRef({ target: null, tries: 0, lastLen: 0, done: false });
@@ -432,11 +517,16 @@ export default function SegmentPager({
             offscreenLimit,
           });
 
-          if (i >= data.length - 3) {
+          // Load more near the end of the list AND before the seen tail, so new
+          // unseen cards arrive ahead of any rerun.
+          const nearTail = tailStart < data.length && i >= tailStart - 3;
+          if (i >= data.length - 3 || nearTail) {
             try {
-              loadMore?.();
+              loadMore?.({ readerIndex: i });
             } catch {}
           }
+          maybeToast(i, prevIndexRef.current);
+          prevIndexRef.current = i;
         }}
         onPageScrollStateChanged={onStateChange}
       >
@@ -490,6 +580,12 @@ export default function SegmentPager({
           );
         })}
       </PagerView>
+      {toast && (
+        <Animated.View pointerEvents="none" style={[styles.toast, { opacity: toastOpacity }]}>
+          <Text style={styles.toastTitle}>{toast.title}</Text>
+          <Text style={styles.toastSub}>{toast.sub}</Text>
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -516,5 +612,19 @@ const styles = StyleSheet.create({
     backgroundColor: "#111827",
   },
   retryText: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  // Dark pill reads on both themes and on any card image.
+  toast: {
+    position: "absolute",
+    left: 24,
+    right: 24,
+    bottom: 96,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: "rgba(17, 24, 39, 0.94)",
+    alignItems: "center",
+  },
+  toastTitle: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  toastSub: { color: "#E5E7EB", fontSize: 13, marginTop: 3, textAlign: "center" },
 
 });
