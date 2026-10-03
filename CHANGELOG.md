@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 2026-10-03 — Ads, session 1 of 4: backend (branch `feature/ads`)
+
+Owner decision 2026-10-03: sold, full-screen ads in the feed, controlled from the admin
+panel, with stats; four one-go sessions — backend, admin panel, app, video — on branch
+`feature/ads`. Stable point tagged `v1.0-rc1` (= `main` at c7a0f41); Render deploys only
+`main`, so the hosted backend is untouched until the branch is merged.
+
+**Added.** Models `Ad` (name, media image/video, link, ribbon text, active, optional
+start/end, target sections, UTM campaign), `AdSettings` (kill switch — **off by default** —
+first ad after 4 cards, then every 8), `AdStat` (daily impressions/clicks per ad per
+section, India-time days, no device identifiers). Routes in `routes/adRoutes.js`: public
+`GET /api/v1/ads` and `POST /api/v1/ads/events`; admin `/api/v1/admin/ads` CRUD, settings,
+stats. Images become 1080×1920 webp + 270×480 thumbs in S3 `ads/`. Links get UTM tags at
+serve time. Video files are refused until session 4.
+
+**`server.js`.** Ad routers mounted before the engine routers; the admin-token gate
+exempts exactly `POST /api/v1/ads/events` (the app has no token); that path gets its own
+limit of 60 requests/min per IP. The admin ads router requires a token on READS too,
+unlike content reads — ad stats are advertiser data.
+
+**Tests.** Route logic exercised offline against in-memory models (UTM, India-time day
+rollover, multipart field parsing, kill switch, auth on reads, video refusal, event
+bucketing, stats shape). `scripts/ads-smoke.js` runs the same path against the real
+server, Mongo and S3, and cleans up after itself. Docs: API.md "Ads" section.
+
 ## 2026-10-03 — Seen cards go to the back; caught-up toast (owner decision 2026-10-02)
 
 Replaces the never-wired hide-seen idea, recorded as "OFF at launch" on 2026-09-18 and

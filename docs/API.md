@@ -164,6 +164,33 @@ Import rules, all derived from the registry:
 `DELETE /:id` and `POST /bulk-delete` for all six segments, plus a dead seventh
 duplicate at `POST /api/content/top10` that had no callers. Use `/api/v1/*`.
 
+## Ads (feature/ads, 2026-10-03)
+
+Full-screen sold ads in the mobile feed. Ads are **off** until switched on in the
+admin panel (global kill switch). Days in stats are India time (UTC+5:30).
+
+**Public (mobile app)**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/ads` | `{ enabled, firstAfter, every, ads: [{ id, mediaType, mediaUrl, thumbUrl, link, ctaText, segments }] }`. `ads` is empty while switched off. Only ads that are active and inside their optional date window. `link` has UTM tags added (`utm_source=quickread`, `utm_medium=app`, `utm_campaign=<utmCampaign or slug of name>`) unless the advertiser set their own. `segments` empty = every section. Cached 60 s. |
+| POST | `/api/v1/ads/events` | Body `{ events: [{ adId, type: "impression"\|"click", segment?, ts? }] }`, 1–200 items. **No token** — the only public write; exempted from the admin gate in `server.js`, rate-limited to 60 requests/min per IP. Counted as daily totals per ad per section; no device or user identifier is stored. `ts` (ms) is used for the day if within the last 3 days. |
+
+**Admin (Bearer token required on every route, reads included)**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET / PUT | `/api/v1/admin/ads/settings` | `{ enabled, firstAfter (1–50, default 4), every (2–100, default 8) }` |
+| GET | `/api/v1/admin/ads` | All ads, newest first, with lifetime `impressions`, `clicks`, `ctr`. |
+| POST | `/api/v1/admin/ads` | multipart: `media` (image ≤10 MB → 1080×1920 webp + 270×480 thumb in S3 `ads/`), `name`, `linkUrl` (required), `ctaText` (≤30, empty = no ribbon), `active`, `startAt`, `endAt` (ISO date/time or empty), `segments` (comma-separated keys), `utmCampaign`. Video files are refused until video support lands. |
+| PUT | `/api/v1/admin/ads/:id` | Same fields, all optional; a new `media` replaces the image. |
+| DELETE | `/api/v1/admin/ads/:id` | Removes the ad; its stats are kept (history/billing); S3 files stay. |
+| GET | `/api/v1/admin/ads/stats` | `?from=&to=` (YYYY-MM-DD, default last 30 days) `&ad=<id>` optional. Returns `daily` (per ad per day), `byAd`, `bySegment`, each with impressions, clicks, CTR. |
+
+Models: `Ad`, `AdSettings` (one document, key `global`), `AdStat` (unique per ad + day +
+segment). Smoke test: `node scripts/ads-smoke.js` from `apps/backend` with the server
+running — creates, reads, counts and then removes a ZZTEST ad, restoring settings.
+
 ## Known drift
 
 `POST /api/auth/login` is the live route, documented above, and DECIDED
