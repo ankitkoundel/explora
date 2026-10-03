@@ -1,5 +1,46 @@
 # CHANGELOG
 
+## 2026-10-03 — Ads, session 2 of 4: admin panel (branch `feature/ads`)
+
+New sidebar section **Ads** with two pages:
+
+- **Ads** (`/ads`, `pages/AdsManager.jsx`): the global switch (ON/OFF, default OFF), "first
+  ad after N cards" and "one ad every N cards"; a warning when ads are on but none is
+  running. Ad list with thumbnail, link, ribbon text, status (Running / Scheduled /
+  Ended / Off), dates, sections, lifetime impressions, clicks, CTR, an on/off toggle,
+  edit and delete (statistics are kept). Create/edit dialog with a phone-shaped preview
+  showing the reader's view: full-screen image, small "Ad" label top-left, and the blue
+  half-width ribbon when ribbon text is set. Dates are picked as days in India time
+  (start 00:00, end day included).
+- **Ad stats** (`/ads/stats`, `pages/AdStats.jsx`): date range (default last 30 days),
+  optional single ad; totals (impressions, clicks, CTR), per-ad and per-section tables,
+  a per-day table with bars, CSV download. Deleted ads show as "(deleted ad)".
+
+`pages/adsShared.js` holds date (India time), status and formatting helpers. No new
+admin dependencies — Chakra only, no chart library. Routes in `App.jsx`, links in
+`components/Sidebar.jsx`.
+
+**Tests.** Both pages rendered in a simulated browser against a fake API (list, status,
+CTR, switch label, empty-form guard, stats with a deleted ad); date helpers checked for
+India-time day boundaries. The real test is the owner's pass in the browser.
+
+**Pacing (owner, 2026-10-03, during this session's test).** Card counts alone are not
+enough: a reader should not see the same ad again for 3–4 hours, and two ads should
+never come close together. Two settings added to `AdSettings` (backend) and the settings
+card (admin): **gap between any two ads** (`minGapSec`, default 120 s, 0–3600) and **same
+ad again after** (`sameAdCooldownMin`, default 180 min, 0–1440). Both are returned by
+`GET /api/v1/ads`; enforcement happens on the phone in session 3 (per device, nothing
+identifying leaves it): an ad slot shows nothing unless the card rule, the time gap and
+the per-ad cooldown all allow it, and other ads remain eligible during one ad's cooldown.
+Backend route test and admin render test re-run with the new fields.
+
+**Reader-facing look agreed for session 3:** "Ad" label top-left (ads must be
+recognisable as ads), blue `#2563EB` ribbon, half width, bottom-left — a rectangle with
+only its right-hand corners rounded (8 px), not a pill (owner, 2026-10-03).
+
+**Owner test (local backend, admin pointed at `localhost:5000`):** ad created with image,
+ribbon and section; listed as Running; edit and on/off toggle work; Ad Stats loads.
+
 ## 2026-10-03 — Ads, session 1 of 4: backend (branch `feature/ads`)
 
 Owner decision 2026-10-03: sold, full-screen ads in the feed, controlled from the admin

@@ -2,7 +2,7 @@
 // Advertisements (feature/ads, session 1 — backend). Two routers:
 //
 //   publicAdsRouter  -> /api/v1/ads         the mobile app's surface
-//     GET  /           settings + ads currently running (empty while switched off)
+//     GET  /           pacing settings + ads currently running (empty while off)
 //     POST /events     batched impressions/clicks — the ONE public write in the
 //                      API, exempted from the admin-token gate in server.js and
 //                      given its own rate limit there
@@ -186,14 +186,10 @@ publicAdsRouter.get("/", async (_req, res) => {
   try {
     const settings = await AdSettings.get();
     res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
-    if (!settings.enabled) {
-      return ok(res, { enabled: false, firstAfter: settings.firstAfter, every: settings.every, ads: [] });
-    }
+    if (!settings.enabled) return ok(res, { ...settingsView(settings), ads: [] });
     const ads = await Ad.find(runningFilter()).sort({ createdAt: 1 }).lean();
     return ok(res, {
-      enabled: true,
-      firstAfter: settings.firstAfter,
-      every: settings.every,
+      ...settingsView(settings),
       ads: ads.map((a) => ({
         id: String(a._id),
         mediaType: a.mediaType,
@@ -267,12 +263,24 @@ const SettingsBody = z.object({
   enabled: z.boolean().optional(),
   firstAfter: z.number().int().min(1).max(50).optional(),
   every: z.number().int().min(2).max(100).optional(),
+  minGapSec: z.number().int().min(0).max(3600).optional(),
+  sameAdCooldownMin: z.number().int().min(0).max(1440).optional(),
+});
+
+// Settings as the admin and the app see them (defaults fill documents created
+// before a field existed).
+const settingsView = (s) => ({
+  enabled: !!s.enabled,
+  firstAfter: s.firstAfter ?? 4,
+  every: s.every ?? 8,
+  minGapSec: s.minGapSec ?? 120,
+  sameAdCooldownMin: s.sameAdCooldownMin ?? 180,
 });
 
 adminAdsRouter.get("/settings", async (_req, res) => {
   try {
     const s = await AdSettings.get();
-    return ok(res, { enabled: s.enabled, firstAfter: s.firstAfter, every: s.every });
+    return ok(res, settingsView(s));
   } catch (err) {
     logger.error({ err: err.message }, "ads: settings read failed");
     return fail(res, 500, "SETTINGS_FAILED", "Could not read ad settings");
@@ -281,12 +289,14 @@ adminAdsRouter.get("/settings", async (_req, res) => {
 
 adminAdsRouter.put("/settings", async (req, res) => {
   const parsed = SettingsBody.safeParse(req.body);
-  if (!parsed.success) return fail(res, 400, "BAD_SETTINGS", "enabled (bool), firstAfter 1–50, every 2–100");
+  if (!parsed.success) {
+    return fail(res, 400, "BAD_SETTINGS", "enabled (bool), firstAfter 1–50, every 2–100, minGapSec 0–3600, sameAdCooldownMin 0–1440");
+  }
   try {
     await AdSettings.get(); // make sure the document exists
     const s = await AdSettings.findOneAndUpdate({ key: "global" }, { $set: parsed.data }, { new: true }).lean();
     logger.info({ settings: parsed.data, by: req.admin?.username }, "ads: settings changed");
-    return ok(res, { enabled: s.enabled, firstAfter: s.firstAfter, every: s.every });
+    return ok(res, settingsView(s));
   } catch (err) {
     logger.error({ err: err.message }, "ads: settings write failed");
     return fail(res, 500, "SETTINGS_FAILED", "Could not save ad settings");

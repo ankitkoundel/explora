@@ -173,14 +173,14 @@ admin panel (global kill switch). Days in stats are India time (UTC+5:30).
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/ads` | `{ enabled, firstAfter, every, ads: [{ id, mediaType, mediaUrl, thumbUrl, link, ctaText, segments }] }`. `ads` is empty while switched off. Only ads that are active and inside their optional date window. `link` has UTM tags added (`utm_source=quickread`, `utm_medium=app`, `utm_campaign=<utmCampaign or slug of name>`) unless the advertiser set their own. `segments` empty = every section. Cached 60 s. |
+| GET | `/api/v1/ads` | `{ enabled, firstAfter, every, minGapSec, sameAdCooldownMin, ads: [{ id, mediaType, mediaUrl, thumbUrl, link, ctaText, segments }] }`. `ads` is empty while switched off. Only ads that are active and inside their optional date window. `link` has UTM tags added (`utm_source=quickread`, `utm_medium=app`, `utm_campaign=<utmCampaign or slug of name>`) unless the advertiser set their own. `segments` empty = every section. Cached 60 s. |
 | POST | `/api/v1/ads/events` | Body `{ events: [{ adId, type: "impression"\|"click", segment?, ts? }] }`, 1–200 items. **No token** — the only public write; exempted from the admin gate in `server.js`, rate-limited to 60 requests/min per IP. Counted as daily totals per ad per section; no device or user identifier is stored. `ts` (ms) is used for the day if within the last 3 days. |
 
 **Admin (Bearer token required on every route, reads included)**
 
 | Method | Path | Notes |
 |---|---|---|
-| GET / PUT | `/api/v1/admin/ads/settings` | `{ enabled, firstAfter (1–50, default 4), every (2–100, default 8) }` |
+| GET / PUT | `/api/v1/admin/ads/settings` | `{ enabled, firstAfter (1–50, default 4), every (2–100, default 8), minGapSec (0–3600, default 120), sameAdCooldownMin (0–1440, default 180) }`. Pacing is enforced on the phone: an ad slot shows nothing unless all rules are met; the same ad is not repeated to a phone within the cooldown. |
 | GET | `/api/v1/admin/ads` | All ads, newest first, with lifetime `impressions`, `clicks`, `ctr`. |
 | POST | `/api/v1/admin/ads` | multipart: `media` (image ≤10 MB → 1080×1920 webp + 270×480 thumb in S3 `ads/`), `name`, `linkUrl` (required), `ctaText` (≤30, empty = no ribbon), `active`, `startAt`, `endAt` (ISO date/time or empty), `segments` (comma-separated keys), `utmCampaign`. Video files are refused until video support lands. |
 | PUT | `/api/v1/admin/ads/:id` | Same fields, all optional; a new `media` replaces the image. |
