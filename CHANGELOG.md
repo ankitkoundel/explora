@@ -1,5 +1,66 @@
 # CHANGELOG
 
+## 2026-10-03 — Ads, session 3 of 4: the app — ads as cards (branch `feature/ads`)
+
+**Owner decision during this session:** ads should flow like content — no overlay, no
+close button — "as smooth as possible". A first version drew the ad as a full-screen
+overlay (safest for the list logic); it was replaced before commit. The owner also
+wanted some readers not to notice they had seen an ad; that part was declined and
+recorded: ads must stay identifiable (Google Play ads policy, ASCI code, India's 2023
+dark-pattern guidelines name "disguised advertisement"). Agreed compromise then: the word
+**"Sponsored"** in small type; reduced on 2026-10-06 to a 10 px "Ad" mark (see below).
+
+**How it works.** When the reader arrives on a content card and an ad is due, the ad is
+placed directly after that card; the next swipe reveals it and the one after continues
+the section. `SegmentPager` draws `rows` = content cards + ad cards, but everything that
+counts positions in the content — seen marking, seen tail, caught-up toast, load-more,
+search jump-to-card, prefetch — works on the content index of each row, so ads cannot
+disturb them. Rows are only ever added AFTER the reader; placed-but-unseen ads are
+withdrawn when the section goes off screen or its list is re-laid from the top; seen
+ad cards stay where they are until the next re-layout.
+
+**Card look** (`components/AdCard.js`, owner 2026-10-06 after the first phone test): a
+clean image page — the ad image alone in a card with all four corners rounded (12 px),
+8 px top inset, bottom kept clear of the app's bottom bar so the lower corners show. The
+blue ribbon is not drawn in the app (owner decision; the admin's ribbon field is now
+unused — to be removed or repurposed in session 4). The owner also asked to drop the
+"Sponsored" label; kept instead as the smallest compliant mark: "Ad", 10 px, top-right,
+75 % white. Tap anywhere: opens the UTM-tagged link and records a click. Impression
+after 1 s on the ad card.
+
+**Pacing** (`utils/adStore.js`, on the phone, nothing identifying leaves it): every
+card the reader SWIPES onto in the section on screen counts — PagerView's own selections
+when a section mounts or a search jumps do not (first phone test: mount events of
+neighbour sections placed an ad in News that then appeared after one swipe; fixed before
+commit); first ad after `firstAfter` arrivals per app session, then at most
+every `every`; at least `minGapSec` between ads; the same ad not again within
+`sameAdCooldownMin` (survives restarts); the ad shown longest ago wins; section targeting;
+video skipped until session 4; at most one placed-but-unseen ad app-wide. Pacing is
+charged when an ad is SEEN, not when placed. No ads in saved mode, over a stale list, or
+on the toast arrival.
+
+**Config and events.** `GET /api/v1/ads` after startup (never delays it), every 2 minutes
+while open, on return to the foreground; last copy kept on the phone; ad images
+pre-cached. Events queued on the phone, sent every 15 s / at 20 / on backgrounding;
+failed sends stay queued (max 500).
+
+**Files.** New `utils/adStore.js`, `components/AdCard.js`; `api/v1.js` (`getAds`,
+`postAdEvents`); `components/TabPager.js` (starts the store after boot);
+`components/SegmentPager.js` (rows layer, place/reveal/withdraw, impressions; `maybeToast`
+returns whether it fired). `ItemCard.js` untouched.
+
+**Tests.** Pacing exercised offline with a simulated clock: first-after, every-N, gap,
+cooldown, rotation, section targeting, withdraw costs nothing, single pending, kill
+switch, event batching. The owner's pass on the phone is the real test.
+
+**Dev environment fix in the same commit.** First phone test showed no ads because every
+API call failed: the phone could reach the bundler (8081) but not the backend (5000).
+Two causes, neither in the app: Windows had no inbound allowance for port 5000 on the
+current network (fixed with a firewall rule, see RUNBOOK), and the PC's address had moved
+from `.195` back to `.194` while `package.json` still hard-coded `.195`. `dev` / `dev:debug`
+now use `API_BASE=auto`; `app.config.js` picks the PC's current LAN address at bundler
+start (virtual adapters skipped). Release builds are unaffected (`eas.json` sets Render).
+
 ## 2026-10-03 — Ads, session 2 of 4: admin panel (branch `feature/ads`)
 
 New sidebar section **Ads** with two pages:

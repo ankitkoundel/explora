@@ -50,9 +50,16 @@ to this deploy**. Takes about a minute. Then fix forward on `main`.
 
 ## Dev setup gotchas (phone ↔ PC)
 
-- **The PC's LAN address moves** when the router reassigns it (seen: `.194` → `.195`).
-  `apps/mobile/package.json` `dev` / `dev:debug` hard-code it in `API_BASE`; update both
-  after checking `ipconfig`. A DHCP reservation for the PC in the router stops this.
+- **The PC's LAN address moves** (seen: `.194` ↔ `.195`; the router has a second, hidden
+  band, "T.O.R.T.O.I.S.E 2", and the PC gets a different address on each). Since
+  2026-10-06 `dev` / `dev:debug` use `API_BASE=auto`: `app.config.js` reads the PC's current
+  Wi-Fi/Ethernet address when the bundler starts. The first app log line
+  (`[API] Base -> …`) shows which address it picked. Restart the bundler after the PC
+  changes networks.
+- **Backend port blocked** (phone gets the bundler on 8081 but every API call fails with
+  `Network Error`, and `http://<pc-ip>:5000/health` in the phone's Chrome stays blank):
+  Windows Defender Firewall with Advanced Security → Inbound Rules → New Rule → Port,
+  TCP 5000, Allow, **Private** only, name `QuickRead backend 5000` (added 2026-10-06).
 - **Phone gets `ERR_ADDRESS_UNREACHABLE` / "Host unreachable"** for
   `http://<pc-ip>:8081/status` while the PC can ping the phone: Windows is blocking
   incoming connections. Settings → Network & internet → Wi-Fi → (network) → Network

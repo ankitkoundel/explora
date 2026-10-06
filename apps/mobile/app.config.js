@@ -12,6 +12,31 @@ const int = (v, def) => {
   return Number.isFinite(n) ? n : def;
 };
 
+// API_BASE=auto (dev scripts): the PC's CURRENT Wi-Fi/Ethernet IPv4 address,
+// read when the bundler starts — the same moment Expo picks the address the
+// phone uses for the bundler itself. The address used to be written into
+// package.json and broke twice in a week when the router handed the PC a new
+// one (.194 <-> .195, it moves between router bands). Virtual adapters
+// (Hyper-V, WSL, VirtualBox, VMware, VPNs) are skipped; private LAN ranges
+// win; localhost if nothing fits. Release builds never use this: eas.json
+// sets the Render URL.
+function lanBase(port = 5000) {
+  const os = require("os");
+  const skip = /vEthernet|WSL|VirtualBox|VMware|Hyper-V|Loopback|Bluetooth|vpn|tap|tun|docker/i;
+  const found = [];
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    if (skip.test(name)) continue;
+    for (const a of addrs || []) {
+      if (a.family === "IPv4" && !a.internal) found.push(a.address);
+    }
+  }
+  const rank = (ip) => (ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3);
+  found.sort((x, y) => rank(x) - rank(y));
+  return `http://${found[0] || "localhost"}:${port}`;
+}
+const apiBase = () =>
+  process.env.API_BASE === "auto" ? lanBase() : process.env.API_BASE || "http://localhost:5000";
+
 const list = (v) =>
   v === undefined || v === null
     ? undefined
@@ -54,7 +79,7 @@ module.exports = {
     },
 
     // Backend base URL
-    API_BASE: process.env.API_BASE || "http://localhost:5000",
+    API_BASE: apiBase(),
 
     // Hide seen items? Off for testing; flip via env for prod.
     SEEN_ENABLED: bool(process.env.SEEN_ENABLED, false),

@@ -364,6 +364,18 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+19. **Sold ads as cards (feature/ads, 2026-10-03).** Setup: admin → Ads, switch ON, one
+    ad running. Checks: (a) after "first ad after" content cards, the NEXT swipe shows the
+    ad as a clean image card (four rounded corners, tiny "Ad" mark) and the swipe after it
+    continues the section; (b) swiping back up over the ad works both ways; (c) tap
+    opens the link (UTM tags in the URL) and Ad Stats shows the click within a minute;
+    (d) no second ad sooner than the gap; (e) the same ad not again within its cooldown,
+    another ad may show; (f) an ad limited to one section never shows elsewhere; (g)
+    switch OFF → no ads after the app reloads config (≤ 2 min, or reopen); (h) no ad in
+    saved mode or on the caught-up toast arrival; (i) seen ordering, seen tail, toast,
+    pull-to-refresh, section swipes and search jump unchanged with ads on — ad cards are
+    never marked seen and never counted as content.
+
 18. **Seen cards go to the back + caught-up toast — ADDED 2026-10-03 (owner decision).**
     Checks: (a) Tell Me Why — stay 2 s on cards 1–3, force-close, reopen: those three
     are no longer at the start; (b) Read Bites — swipe to card 2: "This one's finished!

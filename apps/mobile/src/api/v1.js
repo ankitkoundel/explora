@@ -47,3 +47,18 @@ export async function getContentItem(segmentKey, id) {
   const { data } = unwrap(await client.get(`/api/v1/content/${segmentKey}/${id}`));
   return data; // full item
 }
+
+/**
+ * Sold ads + pacing settings (feature/ads). `ads` is empty while the admin's
+ * kill switch is off. See utils/adStore for how the app uses them.
+ */
+export async function getAds() {
+  const { data } = unwrap(await client.get("/api/v1/ads"));
+  return data; // { enabled, firstAfter, every, minGapSec, sameAdCooldownMin, ads: [...] }
+}
+
+/** Batched impressions/clicks — the app's only write; no token needed. */
+export async function postAdEvents(events) {
+  const { data } = unwrap(await client.post("/api/v1/ads/events", { events }));
+  return data; // { accepted }
+}
