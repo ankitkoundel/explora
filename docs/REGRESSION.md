@@ -364,6 +364,15 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+20. **Card stack motion (2026-10-07, native, extends ADR-015).** Checks, in every section:
+    (a) drag a card half-way up and hold: the next card is behind it, slightly smaller and
+    dimmer, not attached to its bottom edge; release: it grows to full size; (b) drag
+    half-way down: the previous card comes down over the top and the current one sinks
+    behind; (c) a card dragged up goes under the section tabs from its first pixel (no
+    white strip moving first); (d) section swiping left/right is unchanged (no stack
+    effect, no diagonal-swipe regressions — ADR-015 checks); (e) video ads play during and
+    after the motion and follow the scale/dim; (f) swipe smoothness as in REGRESSION 16.
+
 19. **Sold ads as cards (feature/ads, 2026-10-03).** Setup: admin → Ads, switch ON, one
     ad running. Checks: (a) after "first ad after" content cards, the NEXT swipe shows the
     ad as a clean image card (four rounded corners, tiny "Ad" mark) and the swipe after it

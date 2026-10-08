@@ -36,6 +36,9 @@ const USAGE_SEG = (k) => `usage:seg:${k}`;
 // AdCard frame): the window cards move in is rounded at all four corners.
 const BAR_BLACK = "#000";
 const CARD_CORNER = 12;
+// Gap between the section tabs and the card window. It used to be inside every
+// card (8 px white strip on top) and moved with the card when dragged.
+const WINDOW_TOP_GAP = 8;
 const TOP_SAFE_PAD =
   Platform.OS === "android"
     ? Math.max(StatusBar.currentHeight ?? 24, 24)
@@ -198,7 +201,7 @@ export default function SegmentPager({
   // (owner test 2026-10-06: corners hidden, speaker half cut with a fixed 68 px).
   const [viewportH, setViewportH] = useState(0);
   // Flush with the bottom bar (owner, 2026-10-06: no strip between card and bar).
-  const adBottomGap = viewportH ? Math.max(0, usableHeight - (viewportH - TOP_SAFE_PAD)) : 108;
+  const adBottomGap = viewportH ? Math.max(0, usableHeight - (viewportH - TOP_SAFE_PAD - WINDOW_TOP_GAP)) : 108;
   // ROUNDED VIEWING WINDOW (owner, 2026-10-07). Cards move inside a window
   // rounded at all four corners — white behind the top corners (under the
   // section tabs), black behind the bottom ones (the bottom bar). A card
@@ -736,10 +739,15 @@ export default function SegmentPager({
 }
 
 const styles = StyleSheet.create({
+  // The window cards move in. Black inside, so the card being uncovered by the
+  // native "stack" motion (patches/react-native-pager-view, held behind at 92%
+  // and dimmed) sits in a dark frame, as in the owner's Inshorts reference.
   cardWindow: {
     flex: 1,
+    marginTop: WINDOW_TOP_GAP,
     overflow: "hidden",
     borderRadius: CARD_CORNER,
+    backgroundColor: BAR_BLACK,
   },
   barUnderlay: {
     position: "absolute",

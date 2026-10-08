@@ -5,8 +5,8 @@
 //
 // Look (owner, 2026-10-06): the ad image — or video — alone, filling a card
 // with all four corners rounded (12 px) and the same 8 px top inset as an
-// article card; the bottom stops above the app's bottom bar and the phone's
-// navigation bar (measured, see bottomGap) so the lower corners show. No ribbon. One tiny "Ad" mark in the top-right corner is the
+// the window cards move in; the bottom stops above the app's bottom bar and
+// the phone's navigation bar (measured, see bottomGap) so the lower corners show. No ribbon. One tiny "Ad" mark in the top-right corner is the
 // only label — kept on purpose: ads must be identifiable (Google Play ads
 // policy, ASCI code, India's 2023 dark-pattern guidelines list "disguised
 // advertisement"). It is the smallest form of that, not a design element.
@@ -69,6 +69,10 @@ function VideoAd({ ad, segment, isCurrent }) {
         style={StyleSheet.absoluteFill}
         contentFit="cover"
         nativeControls={false}
+        // TextureView, not SurfaceView: a SurfaceView is drawn outside the
+        // normal view tree and ignores the pager's stack motion (scale, dim,
+        // depth) and the window's rounded corners.
+        surfaceType="textureView"
         allowsFullscreen={false}
         allowsPictureInPicture={false}
       />
@@ -121,7 +125,7 @@ export default memo(
 );
 
 const styles = StyleSheet.create({
-  card: { paddingTop: 8 },
+  card: {}, // no top inset: the gap under the tabs is the header's (see ItemCard)
   frame: {
     flex: 1,
     overflow: "hidden",

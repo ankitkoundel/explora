@@ -429,7 +429,10 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 0, paddingTop: 8 },
+  // No top inset (2026-10-07): the 8 px gap under the section tabs now belongs
+  // to the header (SegmentPager cardWindow marginTop), so a card dragged up
+  // slides under the tabs from its first pixel instead of moving a white strip.
+  card: { padding: 0 },
 
   imageWrapper: {
     width: "100%",

@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 2026-10-07 — Card "stack" motion; cards slide under the tabs from the first pixel (branch `feature/ads`)
+
+Owner request after the rounded-window change, with Inshorts as the reference: the next
+card looked glued to the bottom of the current one; it should already be waiting
+BEHIND and be uncovered. Kept as its own commit so it can be reverted alone.
+
+**Native (patch-package, `react-native-pager-view` 8.0.2 — extends the ADR-015 patch).**
+`PagerViewViewManagerImpl.kt` gets a page transformer for VERTICAL pagers only, modelled on
+Android's DepthPageTransformer: the card being swiped away moves normally, on top; the
+card it uncovers is held in place behind it (counter-translated, `translationZ -1`) at 92%
+size and 55% opacity, growing to full size and brightness as the swipe completes. Swiping
+back reverses it. It runs natively on every scroll frame — no per-frame JavaScript
+(REGRESSION 16). Horizontal pagers (section swiping) keep upstream behaviour; the
+page-margin and orientation setters now share one `applyPageTransformer` so prop order
+cannot clear the effect. Needs a new development build.
+
+**App.** The 8 px white strip at the top of every card (inside `ItemCard`/`AdCard`) moved
+out of the cards into the header (`SegmentPager` `cardWindow` `marginTop`), so a card
+dragged up slides under the tabs from its first pixel. The card window is black inside,
+so the uncovered card sits in a dark frame while it grows. Video ads use a TextureView
+(`surfaceType="textureView"`): a SurfaceView ignores view transforms and rounded clipping.
+
+**Revert:** `git revert` this commit, then a new development build (the native part).
+
 ## 2026-10-06 — Ads, session 4 of 4: video ads; ribbon removed (branch `feature/ads`)
 
 Owner decisions for this session: video plays muted with a **small speaker button**;
