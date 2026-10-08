@@ -70,8 +70,20 @@ if (SLOW_API_MS > 0) {
   app.use("/api", (_req, _res, next) => setTimeout(next, SLOW_API_MS));
 }
 
+// Ad events (impressions/clicks) are the one public write: a phone posts a
+// small batch every few seconds while ads are on screen. Its own cap keeps a
+// misbehaving client from inflating stats or flooding the database.
+const adEventsLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: { code: "RATE_LIMITED", message: "Too many ad events" } },
+});
+
 app.use("/api", apiLimiter);
 app.use("/api/auth/login", loginLimiter);
+app.use("/api/v1/ads/events", adEventsLimiter);
 
 /* ------------------------------- auth gate -------------------------------- */
 // Rule: all READS (GET) are public — the mobile app needs them.
@@ -81,6 +93,9 @@ app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
   if (req.path === "/api/auth/login") return next();
+  // The mobile app has no admin token; ad events are its only write
+  // (feature/ads). Validated and rate-limited in routes/adRoutes.js + above.
+  if (req.method === "POST" && req.path === "/api/v1/ads/events") return next();
   return requireAuth(req, res, next);
 });
 
@@ -118,9 +133,14 @@ const authRoutes = require("./routes/authRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
 const segmentRoutes = require("./routes/segmentRoutes");
 const bulkUploadRoutes = require("./routes/bulkUploadRoutes");
+const { publicAdsRouter, adminAdsRouter } = require("./routes/adRoutes");
 
 
 app.use("/api/auth", authRoutes);
+// Ads (feature/ads): mounted before the engine routers. The admin router
+// requires a token on reads as well — ad stats are advertiser data.
+app.use("/api/v1/ads", publicAdsRouter);
+app.use("/api/v1/admin/ads", adminAdsRouter);
 app.use("/api/v1", v1Public);
 app.use("/api/v1/admin", v1Admin);
 

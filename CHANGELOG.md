@@ -1,5 +1,273 @@
 # CHANGELOG
 
+## 2026-10-07 — News: source and published time on the card (branch `feature/ads`)
+
+Owner decision: News only (the other sections are timeless); relative time; the source
+is plain text (Read More already opens the link).
+
+- **Registry** (`engine/registry.js`): News gains optional `source` (text, ≤ 100) and
+  `publishedAt` (`format: "datetime"`, `ui.input: "datetime"`). Admin forms and bulk
+  upload pick both up from the registry; the generated `packages/shared` file changes
+  with it (ADR-013).
+- **Validation** (`engine/docBuilder.js`): `format: "datetime"` values are checked and
+  stored as ISO on every write path (admin and CSV). A value without a time zone is
+  India time — the server runs in UTC, the admin's picker and a person typing a CSV mean
+  IST. Invalid → the write (or CSV row) fails with "publishedAt is not a valid date and
+  time". Empty → the card uses the upload time. Feed order stays upload time.
+- **Admin** (`ContentUpload.jsx`, `ContentManager.jsx`, new `dateTimeField.js`): a
+  date-and-time picker for "Published at" in upload and edit; India time.
+- **App** (`ItemCard.js`): under the News summary a small grey line,
+  "3 hours ago · The Hindu" — "just now", "N min ago", "N hours ago", "yesterday",
+  "N days ago", then "7 Oct 2026" after a week; the source part only when set.
+
+Tests: date parsing (India-time default, zoned values kept, invalid refused), registry
+validation incl. clearing on edit, the relative-time wording, the admin picker's
+India-time conversion — all offline. Public list projection confirmed to carry
+`source`, `publishedAt`, `createdAt`.
+
+## 2026-10-07 — Read More: tap anywhere on the card's text area (branch `feature/ads`)
+
+Owner check of Read More (built 2026-08-19, overlay + "no repeated summary" rule): it was
+working but only the small blue "Read More ›" / "Open full story ↗" link opened it, and
+most current items have neither a Full Article nor a Read More URL, so the link was rarely
+seen. Owner decision: the whole white area under the picture is the tap target. In
+`ItemCard` the text block is now one `Pressable` stretching to the bottom of the card; it
+opens the full-article page (or the link) exactly like the blue link, which stays as the
+visible hint. Cards with nothing to open are not tappable. Applies to every section that
+has Read More (all but Top 10). Swipes that start on the text still page the feed.
+
+## 2026-10-07 — Card "stack" motion; cards slide under the tabs from the first pixel (branch `feature/ads`)
+
+Owner request after the rounded-window change, with Inshorts as the reference: the next
+card looked glued to the bottom of the current one; it should already be waiting
+BEHIND and be uncovered. Kept as its own commit so it can be reverted alone.
+
+**Native (patch-package, `react-native-pager-view` 8.0.2 — extends the ADR-015 patch).**
+`PagerViewViewManagerImpl.kt` gets a page transformer for VERTICAL pagers only, modelled on
+Android's DepthPageTransformer: the card being swiped away moves normally, on top; the
+card it uncovers is held in place behind it (counter-translated, `translationZ -1`) at 92%
+size and 55% opacity, growing to full size and brightness as the swipe completes. Swiping
+back reverses it. It runs natively on every scroll frame — no per-frame JavaScript
+(REGRESSION 16). Horizontal pagers (section swiping) keep upstream behaviour; the
+page-margin and orientation setters now share one `applyPageTransformer` so prop order
+cannot clear the effect. Needs a new development build.
+
+**App.** The 8 px white strip at the top of every card (inside `ItemCard`/`AdCard`) moved
+out of the cards into the header (`SegmentPager` `cardWindow` `marginTop`), so a card
+dragged up slides under the tabs from its first pixel. The card window is black inside,
+so the uncovered card sits in a dark frame while it grows. Video ads use a TextureView
+(`surfaceType="textureView"`): a SurfaceView ignores view transforms and rounded clipping.
+
+**Revert:** `git revert` this commit, then a new development build (the native part).
+
+## 2026-10-06 — Ads, session 4 of 4: video ads; ribbon removed (branch `feature/ads`)
+
+Owner decisions for this session: video plays muted with a **small speaker button**;
+the **ribbon is removed** everywhere; MP4 up to 30 s and 20 MB; videos go straight
+from the admin's browser to S3; the poster is taken from the video automatically.
+
+**Backend** (`routes/adRoutes.js`). `POST /api/v1/admin/ads/upload-url` returns a
+10-minute signed S3 PUT for `kind: "video"` (video/mp4, ≤ 20 MB, key
+`ads/videos/<uuid>.mp4`) or `"poster"` (image/jpeg, ≤ 2 MB, `ads/thumbs/<uuid>.jpg`);
+the exact size is part of the signature. Create/update accept a JSON body with
+`videoKey` + `posterKey` (strict key patterns) besides the existing multipart image;
+before saving, both objects are checked in S3 (exist, right type, within size). Video
+length cannot be checked server-side (no video tooling); the admin enforces 30 s. New
+dependency `@aws-sdk/s3-request-presigner`.
+
+**Admin** (`pages/AdsManager.jsx`, new `pages/adsUpload.js`). One media picker for image
+or MP4. A picked video is checked in the browser (type, size, length), its poster drawn
+from an early frame, then video and poster upload straight to S3 with a progress label
+("Uploading video 45%") before the ad is saved. Ribbon field, list badge and preview
+ribbon removed; list shows a "Video" badge; the preview is the clean card (four rounded
+corners, tiny "Ad", muted video with a speaker mark). The old `ctaText` stays in the
+database but nothing reads or writes it.
+
+**App** (`components/AdCard.js`). Video ads use `expo-video`: muted, looping, playing
+only while the card is on screen in the section on screen with the app in front; paused
+otherwise; poster shown until the first frame. Speaker button bottom-right toggles sound
+and resets to muted when the reader leaves the card. `utils/adStore.js` no longer skips
+video ads and pre-caches video posters. `SegmentPager` tells the ad card whether it is
+the current page. New dependency `expo-video` (native: new development build required).
+
+**Found in the owner's phone test and fixed before commit.** (1) The ad card's bottom
+corners were hidden and the speaker button half cut: the card is laid out at the page
+height, which runs under the app's bottom bar AND the phone's navigation bar; a fixed
+68 px clearance was too little. `SegmentPager` now measures the height it is actually
+given and tells the ad card how much to keep clear (`bottomGap`). (2) The video took time
+to start: the ad was placed only one card ahead. It is now placed up to two cards ahead
+(`requestAd(…, { lookahead })`), so the player has two swipes to load; the ad still
+appears after the same number of cards. The admin suggests ~5 MB, 720×1280 videos for a
+quick start on mobile data. All other video checks passed on the phone (muted autoplay
+and loop, speaker on/off without opening the link, pause on swipe-away, muted again on
+return, tap opens the link, stops in the background).
+
+**Second phone check (owner):** corners and speaker now visible; the 8 px strip left
+between the card and the bottom bar was removed — the ad card now sits flush on the bar.
+
+**Card corners, every section (owner, 2026-10-07).** The space behind the rounded
+bottom corners showed white against the black bottom bar. A first fix rounded each
+card's own bottom (black behind); at rest it looked right, but mid-drag the owner saw
+square edges meeting rounded corners at the top (card sliding under the square tab bar)
+and the bottom. Final version: cards move inside ONE window rounded at all four corners
+(`SegmentPager` `cardWindow`, 12 px) — white behind the top corners, black (bar colour)
+behind the bottom ones — so a card always slides under a rounded edge. Applies to all six
+sections and ads; `ItemCard` unchanged. The "stack" motion (next card waiting behind
+instead of attached below) is a separate, native change — next commit.
+
+**Ad specifications — fixed reference (owner, 2026-10-07).** A first version measured each
+uploaded file and stored its size/resolution/length; the owner wanted a fixed design
+reference instead, so that was removed before commit. The Ads page now has a static
+**Ad specifications** table and an ffmpeg export recipe. Choices and reasons:
+- 9:16 portrait: the card fills a portrait phone screen (about 9:16.5 on the test phone);
+  9:16 is what advertisers already make for Reels/Shorts/Stories. Up to ~6% is trimmed at
+  the edges depending on the phone — hence a safe zone (100 px sides, 160 px top/bottom on
+  the 1080×1920 grid) and clear corners for the "Ad" mark (top-right) and speaker
+  (bottom-right).
+- Image 1080×1920, JPG q80 or WebP, under 400 KB: matches the stored 1080×1920 WebP; phone
+  screens are ~1080 px wide, so more pixels add bytes, not sharpness.
+- Video 720×1280, H.264 High yuv420p, ~2 Mbps (CRF 23, capped 2.5 Mbps), 30 fps or source
+  rate, keyframe every 2 s, AAC 128 kbps 48 kHz, +faststart: on a ~6" card 720p is visually
+  indistinguishable from 1080p at about half the data; yuv420p 8-bit plays on every
+  Android device; faststart lets playback begin before the file finishes downloading; a
+  2 s keyframe interval keeps the start and loop quick. 6–15 s best (≈2–4 MB), 30 s max.
+- Starts muted: captions/on-screen text for anything spoken.
+
+**AWS (one-time, owner):** a CORS rule on the `explora-content` bucket allowing PUT from
+the admin's origin — see RUNBOOK.
+
+**Tests.** Backend: signed URL shape and size refusal, token required, ad creation
+refused until both objects exist with the right type, bad keys refused, video listed
+publicly — all offline with simulated S3. Admin: page renders with a video ad, no ribbon
+anywhere, video preview present. The owner's pass on the phone is the real test.
+
+## 2026-10-03 — Ads, session 3 of 4: the app — ads as cards (branch `feature/ads`)
+
+**Owner decision during this session:** ads should flow like content — no overlay, no
+close button — "as smooth as possible". A first version drew the ad as a full-screen
+overlay (safest for the list logic); it was replaced before commit. The owner also
+wanted some readers not to notice they had seen an ad; that part was declined and
+recorded: ads must stay identifiable (Google Play ads policy, ASCI code, India's 2023
+dark-pattern guidelines name "disguised advertisement"). Agreed compromise then: the word
+**"Sponsored"** in small type; reduced on 2026-10-06 to a 10 px "Ad" mark (see below).
+
+**How it works.** When the reader arrives on a content card and an ad is due, the ad is
+placed directly after that card; the next swipe reveals it and the one after continues
+the section. `SegmentPager` draws `rows` = content cards + ad cards, but everything that
+counts positions in the content — seen marking, seen tail, caught-up toast, load-more,
+search jump-to-card, prefetch — works on the content index of each row, so ads cannot
+disturb them. Rows are only ever added AFTER the reader; placed-but-unseen ads are
+withdrawn when the section goes off screen or its list is re-laid from the top; seen
+ad cards stay where they are until the next re-layout.
+
+**Card look** (`components/AdCard.js`, owner 2026-10-06 after the first phone test): a
+clean image page — the ad image alone in a card with all four corners rounded (12 px),
+8 px top inset, bottom kept clear of the app's bottom bar so the lower corners show. The
+blue ribbon is not drawn in the app (owner decision; the admin's ribbon field is now
+unused — to be removed or repurposed in session 4). The owner also asked to drop the
+"Sponsored" label; kept instead as the smallest compliant mark: "Ad", 10 px, top-right,
+75 % white. Tap anywhere: opens the UTM-tagged link and records a click. Impression
+after 1 s on the ad card.
+
+**Pacing** (`utils/adStore.js`, on the phone, nothing identifying leaves it): every
+card the reader SWIPES onto in the section on screen counts — PagerView's own selections
+when a section mounts or a search jumps do not (first phone test: mount events of
+neighbour sections placed an ad in News that then appeared after one swipe; fixed before
+commit); first ad after `firstAfter` arrivals per app session, then at most
+every `every`; at least `minGapSec` between ads; the same ad not again within
+`sameAdCooldownMin` (survives restarts); the ad shown longest ago wins; section targeting;
+video skipped until session 4; at most one placed-but-unseen ad app-wide. Pacing is
+charged when an ad is SEEN, not when placed. No ads in saved mode, over a stale list, or
+on the toast arrival.
+
+**Config and events.** `GET /api/v1/ads` after startup (never delays it), every 2 minutes
+while open, on return to the foreground; last copy kept on the phone; ad images
+pre-cached. Events queued on the phone, sent every 15 s / at 20 / on backgrounding;
+failed sends stay queued (max 500).
+
+**Files.** New `utils/adStore.js`, `components/AdCard.js`; `api/v1.js` (`getAds`,
+`postAdEvents`); `components/TabPager.js` (starts the store after boot);
+`components/SegmentPager.js` (rows layer, place/reveal/withdraw, impressions; `maybeToast`
+returns whether it fired). `ItemCard.js` untouched.
+
+**Tests.** Pacing exercised offline with a simulated clock: first-after, every-N, gap,
+cooldown, rotation, section targeting, withdraw costs nothing, single pending, kill
+switch, event batching. The owner's pass on the phone is the real test.
+
+**Dev environment fix in the same commit.** First phone test showed no ads because every
+API call failed: the phone could reach the bundler (8081) but not the backend (5000).
+Two causes, neither in the app: Windows had no inbound allowance for port 5000 on the
+current network (fixed with a firewall rule, see RUNBOOK), and the PC's address had moved
+from `.195` back to `.194` while `package.json` still hard-coded `.195`. `dev` / `dev:debug`
+now use `API_BASE=auto`; `app.config.js` picks the PC's current LAN address at bundler
+start (virtual adapters skipped). Release builds are unaffected (`eas.json` sets Render).
+
+## 2026-10-03 — Ads, session 2 of 4: admin panel (branch `feature/ads`)
+
+New sidebar section **Ads** with two pages:
+
+- **Ads** (`/ads`, `pages/AdsManager.jsx`): the global switch (ON/OFF, default OFF), "first
+  ad after N cards" and "one ad every N cards"; a warning when ads are on but none is
+  running. Ad list with thumbnail, link, ribbon text, status (Running / Scheduled /
+  Ended / Off), dates, sections, lifetime impressions, clicks, CTR, an on/off toggle,
+  edit and delete (statistics are kept). Create/edit dialog with a phone-shaped preview
+  showing the reader's view: full-screen image, small "Ad" label top-left, and the blue
+  half-width ribbon when ribbon text is set. Dates are picked as days in India time
+  (start 00:00, end day included).
+- **Ad stats** (`/ads/stats`, `pages/AdStats.jsx`): date range (default last 30 days),
+  optional single ad; totals (impressions, clicks, CTR), per-ad and per-section tables,
+  a per-day table with bars, CSV download. Deleted ads show as "(deleted ad)".
+
+`pages/adsShared.js` holds date (India time), status and formatting helpers. No new
+admin dependencies — Chakra only, no chart library. Routes in `App.jsx`, links in
+`components/Sidebar.jsx`.
+
+**Tests.** Both pages rendered in a simulated browser against a fake API (list, status,
+CTR, switch label, empty-form guard, stats with a deleted ad); date helpers checked for
+India-time day boundaries. The real test is the owner's pass in the browser.
+
+**Pacing (owner, 2026-10-03, during this session's test).** Card counts alone are not
+enough: a reader should not see the same ad again for 3–4 hours, and two ads should
+never come close together. Two settings added to `AdSettings` (backend) and the settings
+card (admin): **gap between any two ads** (`minGapSec`, default 120 s, 0–3600) and **same
+ad again after** (`sameAdCooldownMin`, default 180 min, 0–1440). Both are returned by
+`GET /api/v1/ads`; enforcement happens on the phone in session 3 (per device, nothing
+identifying leaves it): an ad slot shows nothing unless the card rule, the time gap and
+the per-ad cooldown all allow it, and other ads remain eligible during one ad's cooldown.
+Backend route test and admin render test re-run with the new fields.
+
+**Reader-facing look agreed for session 3:** "Ad" label top-left (ads must be
+recognisable as ads), blue `#2563EB` ribbon, half width, bottom-left — a rectangle with
+only its right-hand corners rounded (8 px), not a pill (owner, 2026-10-03).
+
+**Owner test (local backend, admin pointed at `localhost:5000`):** ad created with image,
+ribbon and section; listed as Running; edit and on/off toggle work; Ad Stats loads.
+
+## 2026-10-03 — Ads, session 1 of 4: backend (branch `feature/ads`)
+
+Owner decision 2026-10-03: sold, full-screen ads in the feed, controlled from the admin
+panel, with stats; four one-go sessions — backend, admin panel, app, video — on branch
+`feature/ads`. Stable point tagged `v1.0-rc1` (= `main` at c7a0f41); Render deploys only
+`main`, so the hosted backend is untouched until the branch is merged.
+
+**Added.** Models `Ad` (name, media image/video, link, ribbon text, active, optional
+start/end, target sections, UTM campaign), `AdSettings` (kill switch — **off by default** —
+first ad after 4 cards, then every 8), `AdStat` (daily impressions/clicks per ad per
+section, India-time days, no device identifiers). Routes in `routes/adRoutes.js`: public
+`GET /api/v1/ads` and `POST /api/v1/ads/events`; admin `/api/v1/admin/ads` CRUD, settings,
+stats. Images become 1080×1920 webp + 270×480 thumbs in S3 `ads/`. Links get UTM tags at
+serve time. Video files are refused until session 4.
+
+**`server.js`.** Ad routers mounted before the engine routers; the admin-token gate
+exempts exactly `POST /api/v1/ads/events` (the app has no token); that path gets its own
+limit of 60 requests/min per IP. The admin ads router requires a token on READS too,
+unlike content reads — ad stats are advertiser data.
+
+**Tests.** Route logic exercised offline against in-memory models (UTM, India-time day
+rollover, multipart field parsing, kill switch, auth on reads, video refusal, event
+bucketing, stats shape). `scripts/ads-smoke.js` runs the same path against the real
+server, Mongo and S3, and cleans up after itself. Docs: API.md "Ads" section.
+
 ## 2026-10-03 — Seen cards go to the back; caught-up toast (owner decision 2026-10-02)
 
 Replaces the never-wired hide-seen idea, recorded as "OFF at launch" on 2026-09-18 and

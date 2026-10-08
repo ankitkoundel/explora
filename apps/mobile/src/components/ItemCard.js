@@ -57,6 +57,25 @@ function sanitizeArray(arr = [], segmentKey = "top10") {
   return out.length ? out : [FALLBACK_IMG];
 }
 
+// News meta line (owner, 2026-10-07; News only): "3 hours ago · The Hindu".
+// Relative for the first 7 days, then the date ("7 Oct 2026"). The time is
+// publishedAt when the admin set one, otherwise the upload time.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function newsWhen(iso, now = Date.now()) {
+  const t = new Date(iso).getTime();
+  if (!iso || Number.isNaN(t)) return "";
+  const min = Math.floor((now - t) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
+  const d = Math.floor(h / 24);
+  if (d === 1) return "yesterday";
+  if (d < 7) return `${d} days ago`;
+  const date = new Date(t);
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+}
+
 function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
   const { colors } = useAppTheme();
   const { width, height } = useWindowDimensions();
@@ -387,12 +406,28 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
         </View>
       </View>
 
-      {/* TEXT */}
-      <View style={styles.textWrap}>
+      {/* TEXT — the whole white area under the picture is one tap target for
+          Read More (owner, 2026-10-07): it opens the full article page, or the
+          link when there is only a link. Cards with neither are not tappable.
+          Vertical swipes that start here still page the feed (a press is
+          cancelled as soon as the finger moves). */}
+      <Pressable
+        style={styles.textWrap}
+        onPress={canReadMore ? onReadMore : undefined}
+        disabled={!canReadMore}
+        accessibilityRole={canReadMore ? "button" : undefined}
+        accessibilityLabel={canReadMore ? (hasBody ? "Read the full article" : "Open the full story") : undefined}
+      >
         <Text style={[styles.title, { color: colors.text }]}>{titleTxt}</Text>
         {!!subTxt && (
           <Text style={[styles.subtitle, { color: colors.mutedText }]} numberOfLines={3}>
             {subTxt}
+          </Text>
+        )}
+
+        {segmentKey === "news" && (
+          <Text style={[styles.newsMeta, { color: colors.mutedText }]} numberOfLines={1}>
+            {[newsWhen(item?.publishedAt || item?.createdAt), item?.source].filter(Boolean).join(" · ")}
           </Text>
         )}
 
@@ -414,7 +449,7 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
             />
           </Pressable>
         )}
-      </View>
+      </Pressable>
 
       {hasBody && (
         <ArticleReader
@@ -429,7 +464,10 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 0, paddingTop: 8 },
+  // No top inset (2026-10-07): the 8 px gap under the section tabs now belongs
+  // to the header (SegmentPager cardWindow marginTop), so a card dragged up
+  // slides under the tabs from its first pixel instead of moving a white strip.
+  card: { padding: 0 },
 
   imageWrapper: {
     width: "100%",
@@ -510,12 +548,15 @@ const styles = StyleSheet.create({
   },
 
   // NEW: text wrapper for horizontal padding
+  // flex: 1 so the tap target runs from under the picture to the card's bottom.
   textWrap: {
+    flex: 1,
     paddingHorizontal: 12,
   },
 
   title: { fontSize: 16, fontWeight: "700", marginTop: 4, marginBottom: 6 },
   subtitle: { fontSize: 14 },
+  newsMeta: { fontSize: 12, marginTop: 6, opacity: 0.85 },
 
   // Text link rather than a fifth capsule icon: the capsule width is fixed for
   // four slots, and "Read More" needs to say what it is.

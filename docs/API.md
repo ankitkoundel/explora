@@ -27,6 +27,11 @@ Error codes in use: `UNKNOWN_SEGMENT`, `NOT_FOUND`, `BAD_ID`, `BAD_QUERY`,
 
 Per-segment content fields:
 - news / movie-minute: `title, summary, image` + `fullArticle?, readMoreUrl?`
+- news only (2026-10-07): `source?` (≤ 100 chars) and `publishedAt?` — any date-time;
+  without a time zone it is read as India time (+05:30); stored and returned as ISO.
+  Empty = the app shows the upload time (`createdAt`). Lists return both. The feed is
+  still ordered by `createdAt`. Bulk CSV columns: `source`, `publishedAt`
+  (e.g. `2026-10-07 14:30`); an invalid date fails the row.
 - read-bites: `title, summary, affiliateLink?, image` + `fullArticle?`
   (no `readMoreUrl` — `affiliateLink` is this segment's external link)
 - believe: `title, fact, image` + `fullArticle?, readMoreUrl?`
@@ -163,6 +168,35 @@ Import rules, all derived from the registry:
 **Deleted in Stage 2D:** `GET /api/<segment>/list`, `POST /upload`, `PUT /:id`,
 `DELETE /:id` and `POST /bulk-delete` for all six segments, plus a dead seventh
 duplicate at `POST /api/content/top10` that had no callers. Use `/api/v1/*`.
+
+## Ads (feature/ads, 2026-10-03)
+
+Full-screen sold ads in the mobile feed. Ads are **off** until switched on in the
+admin panel (global kill switch). Days in stats are India time (UTC+5:30).
+
+**Public (mobile app)**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/ads` | `{ enabled, firstAfter, every, minGapSec, sameAdCooldownMin, ads: [{ id, mediaType, mediaUrl, thumbUrl, link, ctaText, segments }] }`. `ads` is empty while switched off. Only ads that are active and inside their optional date window. `link` has UTM tags added (`utm_source=quickread`, `utm_medium=app`, `utm_campaign=<utmCampaign or slug of name>`) unless the advertiser set their own. `segments` empty = every section. Cached 60 s. |
+| POST | `/api/v1/ads/events` | Body `{ events: [{ adId, type: "impression"\|"click", segment?, ts? }] }`, 1–200 items. **No token** — the only public write; exempted from the admin gate in `server.js`, rate-limited to 60 requests/min per IP. Counted as daily totals per ad per section; no device or user identifier is stored. `ts` (ms) is used for the day if within the last 3 days. |
+
+**Admin (Bearer token required on every route, reads included)**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET / PUT | `/api/v1/admin/ads/settings` | `{ enabled, firstAfter (1–50, default 4), every (2–100, default 8), minGapSec (0–3600, default 120), sameAdCooldownMin (0–1440, default 180) }`. Pacing is enforced on the phone: an ad slot shows nothing unless all rules are met; the same ad is not repeated to a phone within the cooldown. |
+| GET | `/api/v1/admin/ads` | All ads, newest first, with lifetime `impressions`, `clicks`, `ctr`. |
+| POST | `/api/v1/admin/ads` | multipart: `media` (image ≤10 MB → 1080×1920 webp + 270×480 thumb in S3 `ads/`), `name`, `linkUrl` (required), `ctaText` (≤30, empty = no ribbon), `active`, `startAt`, `endAt` (ISO date/time or empty), `segments` (comma-separated keys), `utmCampaign`. Video files are not accepted here — videos use upload-url + JSON (below). `ctaText` is accepted but unused since 2026-10-06 (ribbon removed). |
+| PUT | `/api/v1/admin/ads/:id` | Same fields, all optional; a new `media` replaces the image. |
+| POST | `/api/v1/admin/ads/upload-url` | `{ kind: "video"\|"poster", size }` → `{ uploadUrl, key, contentType, fileUrl }`: 10-minute signed S3 PUT. Video: `video/mp4` ≤ 20 MB; poster: `image/jpeg` ≤ 2 MB. The browser PUTs the file with that Content-Type (and exact size). |
+| POST / PUT | `/api/v1/admin/ads[/:id]` (JSON) | Video ads: JSON body with the usual fields plus `videoKey` and `posterKey` from upload-url. Both objects are verified in S3 (type, size) before the ad is saved; `mediaType` becomes `video`, `thumbUrl` the poster. |
+| DELETE | `/api/v1/admin/ads/:id` | Removes the ad; its stats are kept (history/billing); S3 files stay. |
+| GET | `/api/v1/admin/ads/stats` | `?from=&to=` (YYYY-MM-DD, default last 30 days) `&ad=<id>` optional. Returns `daily` (per ad per day), `byAd`, `bySegment`, each with impressions, clicks, CTR. |
+
+Models: `Ad`, `AdSettings` (one document, key `global`), `AdStat` (unique per ad + day +
+segment). Smoke test: `node scripts/ads-smoke.js` from `apps/backend` with the server
+running — creates, reads, counts and then removes a ZZTEST ad, restoring settings.
 
 ## Known drift
 

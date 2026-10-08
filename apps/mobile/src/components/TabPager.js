@@ -36,6 +36,7 @@ import {
 import { onVerticalDragging } from "../utils/gestureBus";
 import { setActiveSegment } from "../utils/activeSegment";
 import { primeSeen } from "../utils/seen";
+import { startAds } from "../utils/adStore";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
@@ -522,6 +523,7 @@ function TabPagerImpl() {
       await primeSeen(segList.map((sg) => sg.key));
       if (!mounted) return;
       setBootState("ready");
+      startAds(); // sold ads (feature/ads): config, pacing, event queue — never blocks startup
 
       const pos = {};
       segList.forEach((s, i) => (pos[s.key] = i));

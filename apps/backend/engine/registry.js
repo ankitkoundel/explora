@@ -43,7 +43,7 @@
 //                 yet" with no migration. thumbFields() below is the single
 //                 source of the naming rule.
 //   ui          — CLIENT-ONLY presentation hints, ignored by the backend
-//                 entirely. Per field: { label, input: "text"|"textarea" };
+//                 entirely. Per field: { label, input: "text"|"textarea"|"datetime" };
 //                 per segment: { primary, secondary } (which fields the admin
 //                 table shows). These exist because packages/shared is now
 //                 GENERATED from this file (ADR-013): the mirror carried
@@ -101,6 +101,26 @@ const REGISTRY = {
       summary: { type: "string", required: true, maxLength: 2000, searchable: true , ui: { label: "Summary", input: "textarea" } },
       fullArticle: { ...FULL_ARTICLE },
       readMoreUrl: { ...READ_MORE_URL },
+      // News meta line on the card: "3 hours ago · The Hindu" (owner,
+      // 2026-10-07; News only — the other sections are timeless).
+      source: {
+        type: "string",
+        required: false,
+        maxLength: 100,
+        ui: { label: "Source (optional — e.g. The Hindu; shown on the card)", input: "text" },
+      },
+      // Stored as an ISO date-time string. format "datetime" makes docBuilder
+      // validate and normalise it on every write path (admin form and bulk
+      // CSV); a value without a time zone is read as India time. Empty = the
+      // card uses the upload time (createdAt). The feed is still ordered by
+      // upload time.
+      publishedAt: {
+        type: "string",
+        format: "datetime",
+        required: false,
+        maxLength: 40,
+        ui: { label: "Published at (optional — date and time; empty = upload time)", input: "datetime" },
+      },
     },
     ui: { primary: "title", secondary: "summary" },
     readerShowsSummary: false,

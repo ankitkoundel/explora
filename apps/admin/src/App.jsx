@@ -11,6 +11,8 @@ import ContentManager from "./pages/ContentManager";
 import ContentUpload from "./pages/ContentUpload";
 import FullArticle from "./pages/FullArticle";
 import Login from "./pages/Login";
+import AdsManager from "./pages/AdsManager";
+import AdStats from "./pages/AdStats";
 import { isLoggedIn } from "./api/client";
 import { SegmentsProvider } from "./context/SegmentsContext.jsx";
 
@@ -44,6 +46,8 @@ const App = () => {
             <Route path="/manage-categories" element={<CategoryManager />} />
             <Route path="/segment-manager" element={<SegmentManager />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/ads" element={<AdsManager />} />
+            <Route path="/ads/stats" element={<AdStats />} />
             <Route path="/article/:id" element={<FullArticle />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

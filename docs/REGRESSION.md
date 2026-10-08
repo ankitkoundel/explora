@@ -364,6 +364,52 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+22. **News source and time (2026-10-07).** Admin → News → upload or edit: "Source" and
+    "Published at" (date-time picker) appear only on News. A News card shows
+    "<time> · <source>" under the summary: an item with neither shows the upload time
+    alone ("N hours ago" / date after a week); a Published at in the past shows that
+    time; editing and saving without touching the picker keeps the same time. Other
+    sections show no such line. Bulk CSV on News with `source` and
+    `publishedAt` (`2026-10-07 14:30`) imports both; `publishedAt` = `tomorrow` fails
+    that row with "publishedAt is not a valid date and time".
+
+21. **Read More by tapping the text area (2026-10-07).** On an item with a Full Article:
+    tapping anywhere in the white area under the picture (title, summary or empty space)
+    opens the full-article page, which starts with the article itself, not the summary;
+    on an item with only a Read More URL the same tap opens the browser; on an item with
+    neither, tapping does nothing; vertical swipes that start on the text still change
+    card; the like / dislike / bookmark / share buttons still do only their own thing.
+
+20. **Card stack motion (2026-10-07, native, extends ADR-015).** Checks, in every section:
+    (a) drag a card half-way up and hold: the next card is behind it, slightly smaller and
+    dimmer, not attached to its bottom edge; release: it grows to full size; (b) drag
+    half-way down: the previous card comes down over the top and the current one sinks
+    behind; (c) a card dragged up goes under the section tabs from its first pixel (no
+    white strip moving first); (d) section swiping left/right is unchanged (no stack
+    effect, no diagonal-swipe regressions — ADR-015 checks); (e) video ads play during and
+    after the motion and follow the scale/dim; (f) swipe smoothness as in REGRESSION 16.
+
+19. **Sold ads as cards (feature/ads, 2026-10-03).** Setup: admin → Ads, switch ON, one
+    ad running. Checks: (a) after "first ad after" content cards, the NEXT swipe shows the
+    ad as a clean image card (four rounded corners, tiny "Ad" mark) and the swipe after it
+    continues the section; (b) swiping back up over the ad works both ways; (c) tap
+    opens the link (UTM tags in the URL) and Ad Stats shows the click within a minute;
+    (d) no second ad sooner than the gap; (e) the same ad not again within its cooldown,
+    another ad may show; (f) an ad limited to one section never shows elsewhere; (g)
+    switch OFF → no ads after the app reloads config (≤ 2 min, or reopen); (h) no ad in
+    saved mode or on the caught-up toast arrival; (i) seen ordering, seen tail, toast,
+    pull-to-refresh, section swipes and search jump unchanged with ads on — ad cards are
+    never marked seen and never counted as content. Video (2026-10-06): (j) admin
+    refuses a non-MP4, > 20 MB or > 30 s file before uploading, shows upload progress,
+    and lists the ad with a "Video" badge and poster; (k) on the phone the video plays
+    muted only while its card is on screen and pauses when swiped away, on a section
+    change and with the app in the background; (l) the speaker button turns sound on
+    and off without opening the link, and it is muted again after leaving the card; (m)
+    tapping elsewhere on the video opens the link; (n) the ad card's four rounded corners
+    and the whole speaker button are visible above the bottom bar; (o) in all six sections the
+    card area is rounded at all four corners (white behind the top ones, black behind the
+    bottom ones) and stays rounded while a card is dragged half-way up or down.
+
 18. **Seen cards go to the back + caught-up toast — ADDED 2026-10-03 (owner decision).**
     Checks: (a) Tell Me Why — stay 2 s on cards 1–3, force-close, reopen: those three
     are no longer at the start; (b) Read Bites — swipe to card 2: "This one's finished!

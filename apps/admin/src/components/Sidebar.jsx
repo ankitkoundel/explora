@@ -65,6 +65,10 @@ export default function Sidebar() {
           <Item to="/segment-manager" label="Manage Segments" />
           <Item to="/settings" label="Settings" />
 
+          <SectionTitle>Ads</SectionTitle>
+          <Item to="/ads" label="Ads" />
+          <Item to="/ads/stats" label="Ad Stats" />
+
           <SectionTitle>Managers</SectionTitle>
           {SEGMENTS.map((s) => (
             <Item key={s.key} to={`/manage/${s.key}`} label={`${s.label}`} />

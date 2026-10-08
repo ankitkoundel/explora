@@ -16,6 +16,7 @@ import {
 } from "@chakra-ui/react";
 import { getSegmentMeta } from "@explora/shared";
 import client from "../api/client";
+import { toLocalInput } from "./dateTimeField";
 
 export default function ContentUpload() {
   const { segment } = useParams();
@@ -80,6 +81,13 @@ function ContentUploadForm({ segment }) {
           <Text fontWeight="semibold" mb={1}>{fld.label}{fld.required ? " *" : ""}</Text>
           {fld.type === "textarea" ? (
             <Textarea value={form[fld.name]} onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })} />
+          ) : fld.type === "datetime" ? (
+            <Input
+              type="datetime-local"
+              maxW="260px"
+              value={toLocalInput(form[fld.name])}
+              onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })}
+            />
           ) : (
             <Input value={form[fld.name]} onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })} />
           )}

@@ -83,3 +83,93 @@ index 87b58d0..099c69e 100644
 +    private const val HORIZONTAL_DOMINANCE_RATIO = 1.7f
 +  }
  }
+diff --git a/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/PagerViewViewManagerImpl.kt b/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/PagerViewViewManagerImpl.kt
+index dedbd7c..765bce7 100644
+--- a/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/PagerViewViewManagerImpl.kt
++++ b/node_modules/react-native-pager-view/android/src/main/java/com/reactnativepagerview/PagerViewViewManagerImpl.kt
+@@ -120,7 +120,10 @@ object PagerViewViewManagerImpl {
+     }
+ 
+     fun setOrientation(host: NestedScrollableHost, value: String) {
+-        getViewPager(host).orientation = if (value == "vertical") ViewPager2.ORIENTATION_VERTICAL else ViewPager2.ORIENTATION_HORIZONTAL
++        val pager = getViewPager(host)
++        pager.orientation = if (value == "vertical") ViewPager2.ORIENTATION_VERTICAL else ViewPager2.ORIENTATION_HORIZONTAL
++        // QUICKREAD PATCH: the page effect depends on the orientation.
++        applyPageTransformer(pager)
+     }
+ 
+     fun setOffscreenPageLimit(host: NestedScrollableHost, value: Int) {
+@@ -142,9 +145,58 @@ object PagerViewViewManagerImpl {
+         }
+     }
+ 
++    // QUICKREAD PATCH: remembered per pager so setOrientation and setPageMargin
++    // (applied in either order) agree on one transformer.
++    private val pageMargins = java.util.WeakHashMap<ViewPager2, Int>()
++
+     fun setPageMargin(host: NestedScrollableHost, margin: Int) {
+         val pager = getViewPager(host)
+-        val pageMargin = PixelUtil.toPixelFromDIP(margin.toDouble()).toInt()
++        pageMargins[pager] = PixelUtil.toPixelFromDIP(margin.toDouble()).toInt()
++        applyPageTransformer(pager)
++    }
++
++    /**
++     * QUICKREAD PATCH — "stack" motion for VERTICAL pagers (the card feed), owner
++     * decision 2026-10-07, modelled on Android's DepthPageTransformer.
++     *
++     * The card being swiped away moves normally, on top. The card it uncovers is
++     * not attached to its bottom edge: it is held in place BEHIND it (translationZ
++     * -1, counter-translated), at 92% size and dimmed, and grows to full size and
++     * brightness as the swipe completes. Swiping back reverses it: the previous card
++     * comes down over the top and the current one sinks behind. Runs natively on
++     * every scroll frame — no JavaScript per frame (REGRESSION 16).
++     *
++     * Horizontal pagers (section swiping) keep upstream behaviour: the page-margin
++     * transformer when a margin is set, otherwise none. Vertical pagers ignore
++     * pageMargin (QuickRead sets none).
++     */
++    private const val STACK_MIN_SCALE = 0.92f
++    private const val STACK_MIN_ALPHA = 0.55f
++
++    private fun applyPageTransformer(pager: ViewPager2) {
++        if (pager.orientation == ViewPager2.ORIENTATION_VERTICAL) {
++            pager.setPageTransformer { page, position ->
++                if (position > 0f && position < 1f) {
++                    // The card below, being uncovered: held behind, growing.
++                    page.translationY = -position * page.height
++                    val scale = STACK_MIN_SCALE + (1f - STACK_MIN_SCALE) * (1f - position)
++                    page.scaleX = scale
++                    page.scaleY = scale
++                    page.alpha = STACK_MIN_ALPHA + (1f - STACK_MIN_ALPHA) * (1f - position)
++                    page.translationZ = -1f
++                } else {
++                    // The card on screen or moving off the top, and every page at
++                    // rest: normal position, full size, on top.
++                    page.translationY = 0f
++                    page.scaleX = 1f
++                    page.scaleY = 1f
++                    page.alpha = 1f
++                    page.translationZ = 0f
++                }
++            }
++            return
++        }
++        val pageMargin = pageMargins[pager] ?: 0
+         if (pageMargin == 0) {
+             pager.setPageTransformer(null)
+             return
+@@ -153,12 +205,7 @@ object PagerViewViewManagerImpl {
+          * Don't use MarginPageTransformer to be able to support negative margins.
+          */
+         pager.setPageTransformer { page, position ->
+-            val offset = pageMargin * position
+-            if (pager.orientation == ViewPager2.ORIENTATION_HORIZONTAL) {
+-                page.translationX = offset
+-            } else {
+-                page.translationY = offset
+-            }
++            page.translationX = pageMargin * position
+         }
+     }
+ 

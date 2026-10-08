@@ -11,6 +11,7 @@ import {
 } from "@chakra-ui/react";
 import { DeleteIcon, EditIcon } from "@chakra-ui/icons";
 import { getSegmentMeta, detailOnlyFields } from "@explora/shared";
+import { toLocalInput } from "./dateTimeField";
 import client from "../api/client";
 
 const PAGE_SIZE = 10;
@@ -263,6 +264,14 @@ function EditModal({ isOpen, onClose, segment, meta, item, categories, onSaved }
                   value={form[fld.name]}
                   isDisabled={hydrating}
                   rows={fld.name === "fullArticle" ? 12 : undefined}
+                  onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })}
+                />
+              ) : fld.type === "datetime" ? (
+                <Input
+                  type="datetime-local"
+                  maxW="260px"
+                  value={toLocalInput(form[fld.name])}
+                  isDisabled={hydrating}
                   onChange={(e) => setForm({ ...form, [fld.name]: e.target.value })}
                 />
               ) : (

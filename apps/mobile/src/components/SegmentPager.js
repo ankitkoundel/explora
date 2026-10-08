@@ -20,6 +20,8 @@ import PagerView from "react-native-pager-view";
 import useSegmentList, { hasUnseenElsewhere, markSectionFinished } from "../hooks/useSegments";
 import { markSeen } from "../utils/seen";
 import { subscribeActiveSegment } from "../utils/activeSegment";
+import { recordImpression, requestAd, revealAd, withdrawAd } from "../utils/adStore";
+import AdCard from "./AdCard";
 import { useFeedMode } from "../context/FeedMode";
 import { log } from "../utils/logger";
 import { emitDt } from "../utils/perfBus";
@@ -30,6 +32,13 @@ import SkeletonList from "./SkeletonList";
 const USAGE_TOTAL = "usage:total";
 const USAGE_SEG = (k) => `usage:seg:${k}`;
 
+// Bottom bar colour (TabPager navBar) and card corner radius (ItemCard image,
+// AdCard frame): the window cards move in is rounded at all four corners.
+const BAR_BLACK = "#000";
+const CARD_CORNER = 12;
+// Gap between the section tabs and the card window. It used to be inside every
+// card (8 px white strip on top) and moved with the card when dragged.
+const WINDOW_TOP_GAP = 8;
 const TOP_SAFE_PAD =
   Platform.OS === "android"
     ? Math.max(StatusBar.currentHeight ?? 24, 24)
@@ -134,9 +143,78 @@ export default function SegmentPager({
   // now lives in the hook and is applied to the fetched list before caching
   // (see handleRefresh).
   const data = useMemo(() => items || [], [items]);
+
+  // ---- Sold ads as cards (feature/ads, session 3) -------------------------
+  // The PAGER draws `rows`: the content cards (`data`) with ad cards slotted
+  // in after some of them. Everything that counts positions in the CONTENT —
+  // seen marking, the seen tail, the caught-up toast, load-more, search
+  // jump-to-card, prefetch — keeps working on `data` through each row's `ci`
+  // (content index); only the pager position `index` and the render window
+  // are in rows. An ad row is placed directly after the card the reader is
+  // on (rows after the reader shift, the reader does not), so the next swipe
+  // reveals it. Unseen placed ads are withdrawn when the section goes off
+  // screen or its list is re-laid from the top; seen ones stay where they are
+  // (removing a row behind the reader would move the reader).
+  const [adRows, setAdRows] = useState([]); // [{ afterId, entry, revealed }]
+  const adRowsRef = useRef(adRows);
+  adRowsRef.current = adRows;
+  const idOfItem = (it) => String(it?._id || it?.id || "");
+  const firstIdRef = useRef(null);
+  useEffect(() => {
+    const first = data.length ? idOfItem(data[0]) : null;
+    const prev = adRowsRef.current;
+    if (prev.length) {
+      const relaid = firstIdRef.current !== null && first !== firstIdRef.current;
+      const ids = new Set(data.map(idOfItem));
+      const keep = relaid ? [] : prev.filter((r) => ids.has(r.afterId));
+      prev.forEach((r) => !keep.includes(r) && !r.revealed && withdrawAd(r.entry));
+      if (keep.length !== prev.length) setAdRows(keep);
+    }
+    firstIdRef.current = first;
+  }, [data]);
+  useEffect(() => () => adRowsRef.current.forEach((r) => !r.revealed && withdrawAd(r.entry)), []);
+  const rows = useMemo(() => {
+    if (!adRows.length) return data.map((item, ci) => ({ kind: "item", item, ci }));
+    const after = new Map();
+    for (const r of adRows) after.set(r.afterId, [...(after.get(r.afterId) || []), r]);
+    const out = [];
+    data.forEach((item, ci) => {
+      out.push({ kind: "item", item, ci });
+      for (const r of after.get(idOfItem(item)) || []) out.push({ kind: "ad", adRow: r, ci });
+    });
+    return out;
+  }, [data, adRows]);
+  // Content index of the pager position (an ad row maps to the card before it).
+  const ci = rows[index]?.ci ?? Math.min(index, Math.max(0, data.length - 1));
+  const adImpressionTimer = useRef(null);
+  // True only between a finger starting a drag on THIS pager and the page it
+  // lands on. PagerView also fires onPageSelected when a section mounts (every
+  // neighbour section, at app start) and for search jumps; those are not the
+  // reader moving through cards and must not count toward ads (owner test
+  // 2026-10-06: an ad was placed in News, a neighbour, from mount events alone,
+  // and appeared after one swipe).
+  const swipeArrivalRef = useRef(false);
+  // Height the pager is actually given on screen. Cards are laid out at
+  // `usableHeight`, which runs under the app's bottom bar (and the phone's own
+  // navigation bar); an ad card is a clean framed image/video whose bottom
+  // corners and speaker button must show, so it is told how much to keep clear
+  // (owner test 2026-10-06: corners hidden, speaker half cut with a fixed 68 px).
+  const [viewportH, setViewportH] = useState(0);
+  // Flush with the bottom bar (owner, 2026-10-06: no strip between card and bar).
+  const adBottomGap = viewportH ? Math.max(0, usableHeight - (viewportH - TOP_SAFE_PAD - WINDOW_TOP_GAP)) : 108;
+  // ROUNDED VIEWING WINDOW (owner, 2026-10-07). Cards move inside a window
+  // rounded at all four corners — white behind the top corners (under the
+  // section tabs), black behind the bottom ones (the bottom bar). A card
+  // dragged up or down slides under a rounded edge, never a square one, and
+  // every card, article or ad, in every section, rounds into the bar. A first
+  // version rounded each card's own bottom; that looked right at rest but
+  // showed square-vs-rounded corners mid-drag (owner test, same day).
+  const slotStyle = useMemo(() => ({ height: usableHeight, width: "100%" }), [usableHeight]);
+  useEffect(() => () => clearTimeout(adImpressionTimer.current), []);
+
   useEffect(() => {
     renderedRef.current = new Set();
-  }, [data]);
+  }, [rows]);
 
   const EXTRA = Constants?.expoConfig?.extra || Constants?.manifest?.extra || {};
   const baseOffscreen = useMemo(() => {
@@ -216,20 +294,20 @@ export default function SegmentPager({
     if (!data.length) return;
     const lookAhead = Math.min(2, Math.max(1, offscreenLimit - 1));
     const urls = [
-      ...getUrlsForItem(data[index + 1]),
-      ...(lookAhead >= 2 ? getUrlsForItem(data[index + 2]) : []),
-      ...getUrlsForItem(data[index - 1]),
+      ...getUrlsForItem(data[ci + 1]),
+      ...(lookAhead >= 2 ? getUrlsForItem(data[ci + 2]) : []),
+      ...getUrlsForItem(data[ci - 1]),
     ].slice(0, 4 + (lookAhead - 1));
     if (urls.length) {
       log("SegPager", "Prefetch neighbors", {
         count: urls.length,
-        index,
+        index: ci,
         lookAhead,
         offscreenLimit,
       });
       urls.forEach((u) => RNImage.prefetch(u).catch(() => {}));
     }
-  }, [index, data, offscreenLimit]);
+  }, [ci, data, offscreenLimit]);
 
   const lastState = useRef("idle");
   const t0 = useRef(0);
@@ -243,11 +321,13 @@ export default function SegmentPager({
     setVerticalDragging(state === "dragging");
 
     if (state === "dragging") {
+      swipeArrivalRef.current = true;
       t0.current = Date.now();
       log("SegPager", "beginDrag", { idx: index, ts: t0.current, offscreenLimit });
     } else if (state === "settling") {
       log("SegPager", "settling", { idx: index });
     } else if (state === "idle") {
+      swipeArrivalRef.current = false;
       const dt = Date.now() - (t0.current || Date.now());
       log("SegPager", "momentumEnd", { idx: index, dt, offscreenLimit });
       incUsage(segmentKey);
@@ -267,13 +347,15 @@ export default function SegmentPager({
   // inactive never re-renders this pager (see utils/activeSegment).
   const activeRef = useRef(false);
   const seenTimerRef = useRef(null);
-  const liveRef = useRef({ data: [], index: 0, savedMode: false, stale: false });
-  liveRef.current = { data, index, savedMode, stale };
+  const liveRef = useRef({ rows: [], index: 0, savedMode: false, stale: false });
+  liveRef.current = { rows, index, savedMode, stale };
   const armSeenTimer = useCallback(() => {
     clearTimeout(seenTimerRef.current);
-    const { data: d, index: i, savedMode: sm, stale: st } = liveRef.current;
+    const { rows: rs, index: i, savedMode: sm, stale: st } = liveRef.current;
     if (!activeRef.current || sm || st) return;
-    const id = String(d[i]?._id || d[i]?.id || "");
+    const row = rs[i];
+    if (!row || row.kind !== "item") return; // ad cards are never "seen" content
+    const id = String(row.item?._id || row.item?.id || "");
     if (!id) return;
     seenTimerRef.current = setTimeout(() => markSeen(segmentKey, id), SEEN_DWELL_MS);
   }, [segmentKey]);
@@ -284,12 +366,22 @@ export default function SegmentPager({
         if (isActive === activeRef.current) return;
         activeRef.current = isActive;
         armSeenTimer();
+        if (!isActive) {
+          // Leaving the section: placed ads not yet reached are withdrawn so
+          // another section may get one. They are all ahead of the reader
+          // (reaching one reveals it), so removing them moves nothing.
+          const pend = adRowsRef.current.filter((r) => !r.revealed);
+          if (pend.length) {
+            pend.forEach((r) => withdrawAd(r.entry));
+            setAdRows((prev) => prev.filter((r) => r.revealed));
+          }
+        }
       }),
     [segmentKey, armSeenTimer]
   );
   useEffect(() => {
     armSeenTimer();
-  }, [index, data, savedMode, stale, armSeenTimer]);
+  }, [index, rows, savedMode, stale, armSeenTimer]);
   useEffect(() => () => clearTimeout(seenTimerRef.current), []);
 
   // ---- Caught-up toast ----------------------------------------------------
@@ -315,12 +407,14 @@ export default function SegmentPager({
   // While more pages exist, loadMore (triggered before the tail, below) slots
   // new unseen cards in first, so the toast never fires early.
   const prevIndexRef = useRef(0);
+  // Content indices. Returns true when the toast fired (no ad is placed then).
   const maybeToast = (i, prev) => {
-    if (savedMode || stale || hasMore || data.length < 2) return;
+    if (savedMode || stale || hasMore || data.length < 2) return false;
     const end = tailStart > 0 && tailStart < data.length ? tailStart : data.length - 1;
-    if (!(prev < end && i >= end)) return;
+    if (!(prev < end && i >= end)) return false;
     markSectionFinished(segmentKey);
     showToast(hasUnseenElsewhere(segmentKey) ? "section" : "everything");
+    return true;
   };
 
   // focusItemId seek logic...
@@ -344,10 +438,11 @@ export default function SegmentPager({
     );
 
     if (idx >= 0) {
+      const rowIdx = Math.max(0, rows.findIndex((r) => r.kind === "item" && r.ci === idx));
       const p = pagerRef.current;
-      if (p?.setPageWithoutAnimation) p.setPageWithoutAnimation(idx);
-      else p?.setPage?.(idx);
-      setIndex(idx);
+      if (p?.setPageWithoutAnimation) p.setPageWithoutAnimation(rowIdx);
+      else p?.setPage?.(rowIdx);
+      setIndex(rowIdx);
       s.done = true;
       log("SegPager", "jumpToId", {
         seg: segmentKey,
@@ -386,7 +481,7 @@ export default function SegmentPager({
         loadMore?.();
       } catch {}
     }
-  }, [data, segmentKey, onConsumeFocus, loadMore]);
+  }, [data, rows, segmentKey, onConsumeFocus, loadMore]);
 
   // Was `loading && !items`, which never fired: items initialises to [] and an
   // empty array is truthy, so this guard was dead from the day it was written.
@@ -493,6 +588,7 @@ export default function SegmentPager({
     // path the swap is same-frame and this state never gets a frame to paint.
     <View
       pointerEvents={stale ? "none" : "auto"}
+      onLayout={(e) => setViewportH(e.nativeEvent.layout.height)}
       style={{
         flex: 1,
         paddingTop: TOP_SAFE_PAD,
@@ -500,6 +596,9 @@ export default function SegmentPager({
         opacity: stale ? 0.6 : 1,
       }}
     >
+      {/* Black behind the window's two bottom corners (the bottom bar's colour). */}
+      <View pointerEvents="none" style={styles.barUnderlay} />
+      <View style={styles.cardWindow}>
       <PagerView
         ref={pagerRef}
         style={{ flex: 1 }}
@@ -507,9 +606,24 @@ export default function SegmentPager({
         orientation="vertical"
         offscreenPageLimit={offscreenLimit}
         onPageSelected={(e) => {
-          const i = e.nativeEvent.position;
-          setIndex(i);
+          const pos = e.nativeEvent.position;
+          setIndex(pos);
+          clearTimeout(adImpressionTimer.current);
+          const row = rows[pos];
 
+          // On an ad card: it counts for pacing now; an impression after 1 s.
+          if (row?.kind === "ad") {
+            const r = row.adRow;
+            if (!r.revealed) {
+              r.revealed = true;
+              revealAd(r.entry);
+            }
+            adImpressionTimer.current = setTimeout(() => recordImpression(r.entry), 1000);
+            log("SegPager", `Ad after card ${row.ci + 1} for ${segmentKey}`, { ad: r.entry.ad.id });
+            return;
+          }
+
+          const i = row ? row.ci : pos; // content index from here on
           const curr = data[i];
           log("SegPager", `Page ${i + 1}/${data.length} for ${segmentKey}`, {
             id: curr?._id || curr?.id,
@@ -525,15 +639,51 @@ export default function SegmentPager({
               loadMore?.({ readerIndex: i });
             } catch {}
           }
-          maybeToast(i, prevIndexRef.current);
+          const toastFired = maybeToast(i, prevIndexRef.current);
           prevIndexRef.current = i;
+
+          // Sold ads: every card the reader SWIPES onto counts toward the next
+          // ad; when one is due (utils/adStore pacing) it is placed right after
+          // this card. Not for mount/search-jump selections, not in saved mode,
+          // over a stale list, on the toast arrival, or when an ad already
+          // follows this card.
+          const swiped = swipeArrivalRef.current;
+          swipeArrivalRef.current = false;
+          // Placed up to TWO cards ahead of the one the reader would see it
+          // after (lookahead), so an image or video has two swipes to load
+          // before it is reached (owner test 2026-10-06: the video ad took
+          // time to load when placed only one card ahead). The ad still
+          // appears after the same number of cards; the store accounts for
+          // the lookahead when deciding it is due.
+          if (swiped && activeRef.current && !savedMode && !stale && !toastFired && curr) {
+            const lookahead = Math.max(0, Math.min(2, data.length - 1 - i));
+            const target = data[i + lookahead];
+            const targetId = idOfItem(target);
+            const taken = adRowsRef.current.some((r) => r.afterId === targetId);
+            if (target && !taken) {
+              const entry = requestAd(segmentKey, { lookahead });
+              if (entry) {
+                setAdRows((prev) => [...prev, { afterId: targetId, entry, revealed: false }]);
+              }
+            }
+          }
         }}
         onPageScrollStateChanged={onStateChange}
       >
-        {data.map((item, i) => {
+        {rows.map((row, i) => {
           const near = Math.abs(i - index) <= offscreenLimit + 1;
           if (near) renderedRef.current.add(i);
           const shouldRender = near || renderedRef.current.has(i);
+          if (row.kind === "ad") {
+            return (
+              <View key={`slot-${i}`} style={slotStyle}>
+                {shouldRender ? (
+                  <AdCard entry={row.adRow.entry} style={pageStyle} isCurrent={i === index} bottomGap={adBottomGap} />
+                ) : null}
+              </View>
+            );
+          }
+          const item = row.item;
           // SLOT KEYED BY POSITION, CARD KEYED BY ARTICLE (REGRESSION 14,
           // 2026-09-09). The pager's children used to be keyed by article id,
           // so a pull-to-refresh that reorders the list physically MOVED the
@@ -549,10 +699,7 @@ export default function SegmentPager({
           // already, so this is the key it always assumed.
           const cardKey = String(item._id || item.id || i);
           return (
-            <View
-              key={`slot-${i}`}
-              style={{ height: usableHeight, width: "100%" }}
-            >
+            <View key={`slot-${i}`} style={slotStyle}>
               {!shouldRender ? null : i === 0 ? (
                 <ScrollView
                   style={{ flex: 1 }}
@@ -580,6 +727,7 @@ export default function SegmentPager({
           );
         })}
       </PagerView>
+      </View>
       {toast && (
         <Animated.View pointerEvents="none" style={[styles.toast, { opacity: toastOpacity }]}>
           <Text style={styles.toastTitle}>{toast.title}</Text>
@@ -591,6 +739,24 @@ export default function SegmentPager({
 }
 
 const styles = StyleSheet.create({
+  // The window cards move in. Black inside, so the card being uncovered by the
+  // native "stack" motion (patches/react-native-pager-view, held behind at 92%
+  // and dimmed) sits in a dark frame, as in the owner's Inshorts reference.
+  cardWindow: {
+    flex: 1,
+    marginTop: WINDOW_TOP_GAP,
+    overflow: "hidden",
+    borderRadius: CARD_CORNER,
+    backgroundColor: BAR_BLACK,
+  },
+  barUnderlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: CARD_CORNER * 2,
+    backgroundColor: BAR_BLACK,
+  },
   // Shown whenever a segment resolves to zero items — an empty saved list, or a
   // category filter with no matches here. Before this, the skeleton simply never
   // faded and the screen looked stuck.
