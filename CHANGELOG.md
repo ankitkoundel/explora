@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-10-08 — Admin: Ad specifications collapsed, at the bottom of the Ads page
+
+Owner request: the specifications table is reference material, not the first thing on the
+page. It is now collapsed until clicked ("Ad specifications — design every ad to these ▸")
+and is always the last element on the Ads page, below the ad list; anything added to the
+page later goes above it. `pages/AdsManager.jsx` only.
+
 ## 2026-10-07 — News: source and published time on the card (branch `feature/ads`)
 
 Owner decision: News only (the other sections are timeless); relative time; the source

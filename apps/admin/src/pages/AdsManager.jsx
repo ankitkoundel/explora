@@ -7,6 +7,7 @@ import {
   AlertIcon,
   Badge,
   Box,
+  Collapse,
   Button,
   Checkbox,
   Flex,
@@ -217,7 +218,6 @@ export default function AdsManager() {
       </Flex>
 
       <AdSettingsCard runningCount={running} />
-      <AdSpecsCard />
 
       {loadError ? (
         <Alert status="error" mt={4}>
@@ -302,6 +302,10 @@ export default function AdsManager() {
         </Box>
       )}
 
+      {/* Always the last thing on the page, collapsed until opened (owner,
+          2026-10-08) — anything added to this page goes above it. */}
+      <AdSpecsCard />
+
       <Modal isOpen={modal.isOpen} onClose={modal.onClose} size="4xl" scrollBehavior="inside">
         <ModalOverlay />
         <ModalContent>
@@ -325,7 +329,7 @@ export default function AdsManager() {
                     <Input type="file" accept="image/*,video/mp4" p={1} onChange={onPick} />
                     <FormHelperText>
                       Image: cropped to 1080×1920, up to 10 MB. Video: MP4, up to 30 seconds and 20 MB; it plays muted
-                      with a speaker button, and the poster is taken from its first second. Design to the Ad specifications above
+                      with a speaker button, and the poster is taken from its first second. Design to the Ad specifications at the bottom of the Ads page
                       for the best quality at the smallest size.{" "}
                       {editing ? "Leave empty to keep the current media." : ""}
                     </FormHelperText>
@@ -443,11 +447,20 @@ const FFMPEG_RECIPE =
   "-c:a aac -b:a 128k -ar 48000 -movflags +faststart output.mp4";
 
 function AdSpecsCard() {
+  const specs = useDisclosure(); // collapsed by default
   return (
-    <Box borderWidth="1px" borderRadius="lg" p={4} mt={4} fontSize="sm">
-      <Text fontWeight="semibold" mb={1}>
+    <Box borderWidth="1px" borderRadius="lg" p={4} mt={8} fontSize="sm">
+      <Button
+        variant="ghost"
+        size="sm"
+        px={0}
+        onClick={specs.onToggle}
+        aria-expanded={specs.isOpen}
+        rightIcon={<Text as="span">{specs.isOpen ? "▾" : "▸"}</Text>}
+      >
         Ad specifications — design every ad to these
-      </Text>
+      </Button>
+      <Collapse in={specs.isOpen} animateOpacity>
       <Text color="gray.500" fontSize="xs" mb={3}>
         Best picture on a phone at the smallest file. The card fills the reader's screen and is trimmed by up to about
         6% at the edges depending on the phone, which the safe zone allows for.
@@ -483,6 +496,7 @@ function AdSpecsCard() {
       <Text color="gray.500" fontSize="xs" mt={2}>
         Tapping the ad opens its link in the reader's browser, with UTM tags (source "quickread") added automatically.
       </Text>
+      </Collapse>
     </Box>
   );
 }
