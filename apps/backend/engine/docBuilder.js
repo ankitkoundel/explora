@@ -29,6 +29,22 @@ function applyFlags(cfg, out) {
   return out;
 }
 
+/**
+ * A date-time from a form or a spreadsheet cell, as an ISO string, or null if
+ * it is not one. Values without a time zone ("2026-10-07 14:30",
+ * "2026-10-07T14:30", "2026-10-07") are India time (+05:30) — that is what the
+ * admin's datetime picker and a person typing into a CSV mean; the server
+ * itself runs in UTC. Values with a zone ("…Z", "…+01:00") are taken as given.
+ */
+function toIsoDateTime(v) {
+  const s = String(v).trim();
+  const naive = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2})(?::(\d{2}))?)?$/.exec(s);
+  const d = naive
+    ? new Date(`${naive[1]}T${naive[2] || "00:00"}:${naive[3] || "00"}+05:30`)
+    : new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 /** Build+validate a document body from registry config (create or update). */
 function pickBody(cfg, body, { partial = false } = {}) {
   body = body || {};
@@ -53,6 +69,12 @@ function pickBody(cfg, body, { partial = false } = {}) {
       if (partial && !def.required && v !== undefined && v !== null) out[name] = "";
       continue;
     }
+    if (def.format === "datetime") {
+      const iso = toIsoDateTime(v);
+      if (!iso) errors.push(`${name} is not a valid date and time`);
+      else out[name] = iso;
+      continue;
+    }
     out[name] = String(v).trim().slice(0, def.maxLength || 5000);
   }
   const cat = body.category;
@@ -61,4 +83,4 @@ function pickBody(cfg, body, { partial = false } = {}) {
   return { out, errors };
 }
 
-module.exports = { pickBody, applyFlags };
+module.exports = { pickBody, applyFlags, toIsoDateTime };

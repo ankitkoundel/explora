@@ -37,6 +37,18 @@ export const SEGMENTS = [
         "label": "Read More URL (optional — opens outside the app)",
         "type": "text",
         "required": false
+      },
+      {
+        "name": "source",
+        "label": "Source (optional — e.g. The Hindu; shown on the card)",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "publishedAt",
+        "label": "Published at (optional — date and time; empty = upload time)",
+        "type": "datetime",
+        "required": false
       }
     ],
     "primary": "title",

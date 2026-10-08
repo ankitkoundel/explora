@@ -1,5 +1,41 @@
 # CHANGELOG
 
+## 2026-10-07 — News: source and published time on the card (branch `feature/ads`)
+
+Owner decision: News only (the other sections are timeless); relative time; the source
+is plain text (Read More already opens the link).
+
+- **Registry** (`engine/registry.js`): News gains optional `source` (text, ≤ 100) and
+  `publishedAt` (`format: "datetime"`, `ui.input: "datetime"`). Admin forms and bulk
+  upload pick both up from the registry; the generated `packages/shared` file changes
+  with it (ADR-013).
+- **Validation** (`engine/docBuilder.js`): `format: "datetime"` values are checked and
+  stored as ISO on every write path (admin and CSV). A value without a time zone is
+  India time — the server runs in UTC, the admin's picker and a person typing a CSV mean
+  IST. Invalid → the write (or CSV row) fails with "publishedAt is not a valid date and
+  time". Empty → the card uses the upload time. Feed order stays upload time.
+- **Admin** (`ContentUpload.jsx`, `ContentManager.jsx`, new `dateTimeField.js`): a
+  date-and-time picker for "Published at" in upload and edit; India time.
+- **App** (`ItemCard.js`): under the News summary a small grey line,
+  "3 hours ago · The Hindu" — "just now", "N min ago", "N hours ago", "yesterday",
+  "N days ago", then "7 Oct 2026" after a week; the source part only when set.
+
+Tests: date parsing (India-time default, zoned values kept, invalid refused), registry
+validation incl. clearing on edit, the relative-time wording, the admin picker's
+India-time conversion — all offline. Public list projection confirmed to carry
+`source`, `publishedAt`, `createdAt`.
+
+## 2026-10-07 — Read More: tap anywhere on the card's text area (branch `feature/ads`)
+
+Owner check of Read More (built 2026-08-19, overlay + "no repeated summary" rule): it was
+working but only the small blue "Read More ›" / "Open full story ↗" link opened it, and
+most current items have neither a Full Article nor a Read More URL, so the link was rarely
+seen. Owner decision: the whole white area under the picture is the tap target. In
+`ItemCard` the text block is now one `Pressable` stretching to the bottom of the card; it
+opens the full-article page (or the link) exactly like the blue link, which stays as the
+visible hint. Cards with nothing to open are not tappable. Applies to every section that
+has Read More (all but Top 10). Swipes that start on the text still page the feed.
+
 ## 2026-10-07 — Card "stack" motion; cards slide under the tabs from the first pixel (branch `feature/ads`)
 
 Owner request after the rounded-window change, with Inshorts as the reference: the next

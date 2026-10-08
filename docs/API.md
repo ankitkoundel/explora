@@ -27,6 +27,11 @@ Error codes in use: `UNKNOWN_SEGMENT`, `NOT_FOUND`, `BAD_ID`, `BAD_QUERY`,
 
 Per-segment content fields:
 - news / movie-minute: `title, summary, image` + `fullArticle?, readMoreUrl?`
+- news only (2026-10-07): `source?` (≤ 100 chars) and `publishedAt?` — any date-time;
+  without a time zone it is read as India time (+05:30); stored and returned as ISO.
+  Empty = the app shows the upload time (`createdAt`). Lists return both. The feed is
+  still ordered by `createdAt`. Bulk CSV columns: `source`, `publishedAt`
+  (e.g. `2026-10-07 14:30`); an invalid date fails the row.
 - read-bites: `title, summary, affiliateLink?, image` + `fullArticle?`
   (no `readMoreUrl` — `affiliateLink` is this segment's external link)
 - believe: `title, fact, image` + `fullArticle?, readMoreUrl?`
