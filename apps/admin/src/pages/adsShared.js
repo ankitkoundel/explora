@@ -32,8 +32,6 @@ export function adStatus(ad, now = new Date()) {
   return { label: "Running", color: "green" };
 }
 
-// Look shared with the app (session 3 implements the same on the phone):
-// full-screen 9:16 image, small "Ad" label top-left, and — when ribbon text is
-// set — a blue half-width ribbon at the bottom-left: a rectangle with only its
-// right-hand corners rounded (8 px), not a pill (owner, 2026-10-03).
-export const RIBBON_BLUE = "#2563EB";
+// Look shared with the app (owner, 2026-10-06): a clean image or video card,
+// four rounded corners, a tiny "Ad" mark top-right; video ads play muted with a
+// small speaker button bottom-right. The blue ribbon was removed (session 4).

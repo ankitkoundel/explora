@@ -13,6 +13,7 @@
 //                 session, then one at most every `every` arrivals
 //      time rule  at least `minGapSec` between any two ads, app-wide
 //      same ad    not again within `sameAdCooldownMin` on this phone
+//    Image and video ads are paced alike (video since session 4).
 //    An arrival that is due but fails a rule shows nothing; the next eligible
 //    arrival places the ad. Among eligible ads, the one shown longest ago wins
 //    (never-shown first), so ads rotate. Times survive app restarts.
@@ -87,8 +88,9 @@ async function refreshConfig() {
     const fresh = normalize(await getAds());
     config = fresh;
     save(CONFIG_KEY, fresh);
-    // Warm the image cache so an ad appears instantly when its slot comes up.
-    const urls = fresh.enabled ? fresh.ads.map((a) => a.mediaUrl) : [];
+    // Warm the image cache so an ad appears instantly when its slot comes up
+    // (for a video ad, its poster; the video itself loads when the card is placed).
+    const urls = fresh.enabled ? fresh.ads.map((a) => (a.mediaType === "video" ? a.thumbUrl : a.mediaUrl)).filter(Boolean) : [];
     if (urls.length) ExpoImage.prefetch(urls).catch(() => {});
     log("Ads", "config", { enabled: fresh.enabled, ads: fresh.ads.length, every: fresh.every, gap: fresh.minGapSec, cooldown: fresh.sameAdCooldownMin });
   } catch (e) {
@@ -128,7 +130,6 @@ function pickAd(segmentKey, now) {
   const cooldown = config.sameAdCooldownMin * 60 * 1000;
   const eligible = config.ads.filter(
     (a) =>
-      a.mediaType !== "video" && // video ads arrive in session 4
       (!a.segments?.length || a.segments.includes(segmentKey)) &&
       now - num(pacing.lastShownByAd[a.id], 0) >= cooldown
   );
@@ -151,12 +152,14 @@ function savePacing(now) {
  * Returns an ad entry to PLACE after that card, or null. Placing is not
  * showing: pacing is charged in revealAd when the reader actually reaches it.
  */
-export function requestAd(segmentKey) {
+export function requestAd(segmentKey, { lookahead = 0 } = {}) {
   if (!segmentKey) return null;
   cardsSinceAd += 1;
   if (pending || !config.enabled) return null;
   const due = adsThisSession === 0 ? config.firstAfter : config.every;
-  if (cardsSinceAd < due) return null;
+  // `lookahead`: the caller places the ad that many cards further on, so it is
+  // due that many arrivals early — the reader still meets it after `due` cards.
+  if (cardsSinceAd + lookahead < due) return null;
   const ad = pickAd(segmentKey, Date.now());
   if (!ad) return null;
   pending = { id: `ad-${++seq}`, ad, segment: segmentKey };

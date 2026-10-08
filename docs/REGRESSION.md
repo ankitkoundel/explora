@@ -374,7 +374,16 @@ built halfway and never connected end to end. None was caused by 2D.
     switch OFF → no ads after the app reloads config (≤ 2 min, or reopen); (h) no ad in
     saved mode or on the caught-up toast arrival; (i) seen ordering, seen tail, toast,
     pull-to-refresh, section swipes and search jump unchanged with ads on — ad cards are
-    never marked seen and never counted as content.
+    never marked seen and never counted as content. Video (2026-10-06): (j) admin
+    refuses a non-MP4, > 20 MB or > 30 s file before uploading, shows upload progress,
+    and lists the ad with a "Video" badge and poster; (k) on the phone the video plays
+    muted only while its card is on screen and pauses when swiped away, on a section
+    change and with the app in the background; (l) the speaker button turns sound on
+    and off without opening the link, and it is muted again after leaving the card; (m)
+    tapping elsewhere on the video opens the link; (n) the ad card's four rounded corners
+    and the whole speaker button are visible above the bottom bar; (o) in all six sections the
+    card area is rounded at all four corners (white behind the top ones, black behind the
+    bottom ones) and stays rounded while a card is dragged half-way up or down.
 
 18. **Seen cards go to the back + caught-up toast — ADDED 2026-10-03 (owner decision).**
     Checks: (a) Tell Me Why — stay 2 s on cards 1–3, force-close, reopen: those three

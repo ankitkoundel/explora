@@ -1,5 +1,86 @@
 # CHANGELOG
 
+## 2026-10-06 — Ads, session 4 of 4: video ads; ribbon removed (branch `feature/ads`)
+
+Owner decisions for this session: video plays muted with a **small speaker button**;
+the **ribbon is removed** everywhere; MP4 up to 30 s and 20 MB; videos go straight
+from the admin's browser to S3; the poster is taken from the video automatically.
+
+**Backend** (`routes/adRoutes.js`). `POST /api/v1/admin/ads/upload-url` returns a
+10-minute signed S3 PUT for `kind: "video"` (video/mp4, ≤ 20 MB, key
+`ads/videos/<uuid>.mp4`) or `"poster"` (image/jpeg, ≤ 2 MB, `ads/thumbs/<uuid>.jpg`);
+the exact size is part of the signature. Create/update accept a JSON body with
+`videoKey` + `posterKey` (strict key patterns) besides the existing multipart image;
+before saving, both objects are checked in S3 (exist, right type, within size). Video
+length cannot be checked server-side (no video tooling); the admin enforces 30 s. New
+dependency `@aws-sdk/s3-request-presigner`.
+
+**Admin** (`pages/AdsManager.jsx`, new `pages/adsUpload.js`). One media picker for image
+or MP4. A picked video is checked in the browser (type, size, length), its poster drawn
+from an early frame, then video and poster upload straight to S3 with a progress label
+("Uploading video 45%") before the ad is saved. Ribbon field, list badge and preview
+ribbon removed; list shows a "Video" badge; the preview is the clean card (four rounded
+corners, tiny "Ad", muted video with a speaker mark). The old `ctaText` stays in the
+database but nothing reads or writes it.
+
+**App** (`components/AdCard.js`). Video ads use `expo-video`: muted, looping, playing
+only while the card is on screen in the section on screen with the app in front; paused
+otherwise; poster shown until the first frame. Speaker button bottom-right toggles sound
+and resets to muted when the reader leaves the card. `utils/adStore.js` no longer skips
+video ads and pre-caches video posters. `SegmentPager` tells the ad card whether it is
+the current page. New dependency `expo-video` (native: new development build required).
+
+**Found in the owner's phone test and fixed before commit.** (1) The ad card's bottom
+corners were hidden and the speaker button half cut: the card is laid out at the page
+height, which runs under the app's bottom bar AND the phone's navigation bar; a fixed
+68 px clearance was too little. `SegmentPager` now measures the height it is actually
+given and tells the ad card how much to keep clear (`bottomGap`). (2) The video took time
+to start: the ad was placed only one card ahead. It is now placed up to two cards ahead
+(`requestAd(…, { lookahead })`), so the player has two swipes to load; the ad still
+appears after the same number of cards. The admin suggests ~5 MB, 720×1280 videos for a
+quick start on mobile data. All other video checks passed on the phone (muted autoplay
+and loop, speaker on/off without opening the link, pause on swipe-away, muted again on
+return, tap opens the link, stops in the background).
+
+**Second phone check (owner):** corners and speaker now visible; the 8 px strip left
+between the card and the bottom bar was removed — the ad card now sits flush on the bar.
+
+**Card corners, every section (owner, 2026-10-07).** The space behind the rounded
+bottom corners showed white against the black bottom bar. A first fix rounded each
+card's own bottom (black behind); at rest it looked right, but mid-drag the owner saw
+square edges meeting rounded corners at the top (card sliding under the square tab bar)
+and the bottom. Final version: cards move inside ONE window rounded at all four corners
+(`SegmentPager` `cardWindow`, 12 px) — white behind the top corners, black (bar colour)
+behind the bottom ones — so a card always slides under a rounded edge. Applies to all six
+sections and ads; `ItemCard` unchanged. The "stack" motion (next card waiting behind
+instead of attached below) is a separate, native change — next commit.
+
+**Ad specifications — fixed reference (owner, 2026-10-07).** A first version measured each
+uploaded file and stored its size/resolution/length; the owner wanted a fixed design
+reference instead, so that was removed before commit. The Ads page now has a static
+**Ad specifications** table and an ffmpeg export recipe. Choices and reasons:
+- 9:16 portrait: the card fills a portrait phone screen (about 9:16.5 on the test phone);
+  9:16 is what advertisers already make for Reels/Shorts/Stories. Up to ~6% is trimmed at
+  the edges depending on the phone — hence a safe zone (100 px sides, 160 px top/bottom on
+  the 1080×1920 grid) and clear corners for the "Ad" mark (top-right) and speaker
+  (bottom-right).
+- Image 1080×1920, JPG q80 or WebP, under 400 KB: matches the stored 1080×1920 WebP; phone
+  screens are ~1080 px wide, so more pixels add bytes, not sharpness.
+- Video 720×1280, H.264 High yuv420p, ~2 Mbps (CRF 23, capped 2.5 Mbps), 30 fps or source
+  rate, keyframe every 2 s, AAC 128 kbps 48 kHz, +faststart: on a ~6" card 720p is visually
+  indistinguishable from 1080p at about half the data; yuv420p 8-bit plays on every
+  Android device; faststart lets playback begin before the file finishes downloading; a
+  2 s keyframe interval keeps the start and loop quick. 6–15 s best (≈2–4 MB), 30 s max.
+- Starts muted: captions/on-screen text for anything spoken.
+
+**AWS (one-time, owner):** a CORS rule on the `explora-content` bucket allowing PUT from
+the admin's origin — see RUNBOOK.
+
+**Tests.** Backend: signed URL shape and size refusal, token required, ad creation
+refused until both objects exist with the right type, bad keys refused, video listed
+publicly — all offline with simulated S3. Admin: page renders with a video ad, no ribbon
+anywhere, video preview present. The owner's pass on the phone is the real test.
+
 ## 2026-10-03 — Ads, session 3 of 4: the app — ads as cards (branch `feature/ads`)
 
 **Owner decision during this session:** ads should flow like content — no overlay, no

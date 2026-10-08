@@ -49,12 +49,12 @@ import {
 import { DeleteIcon, EditIcon } from "@chakra-ui/icons";
 import { SEGMENTS } from "@explora/shared";
 import client from "../api/client";
-import { adStatus, endOfDayIso, errMsg, istDay, pct, RIBBON_BLUE, startOfDayIso } from "./adsShared";
+import { adStatus, endOfDayIso, errMsg, istDay, pct, startOfDayIso } from "./adsShared";
+import { checkVideo, uploadVideo } from "./adsUpload";
 
 const EMPTY_FORM = {
   name: "",
   linkUrl: "",
-  ctaText: "",
   active: true,
   startDay: "",
   endDay: "",
@@ -88,6 +88,8 @@ export default function AdsManager() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
+  const [previewKind, setPreviewKind] = useState("image"); // "image" | "video"
+  const [uploadPct, setUploadPct] = useState(null); // video upload progress 0..100
   const [saving, setSaving] = useState(false);
 
   useEffect(() => () => preview.startsWith("blob:") && URL.revokeObjectURL(preview), [preview]);
@@ -97,6 +99,7 @@ export default function AdsManager() {
     setForm(EMPTY_FORM);
     setFile(null);
     setPreview("");
+    setPreviewKind("image");
     modal.onOpen();
   };
   const openEdit = (ad) => {
@@ -104,7 +107,6 @@ export default function AdsManager() {
     setForm({
       name: ad.name || "",
       linkUrl: ad.linkUrl || "",
-      ctaText: ad.ctaText || "",
       active: !!ad.active,
       startDay: istDay(ad.startAt),
       endDay: istDay(ad.endAt),
@@ -113,15 +115,27 @@ export default function AdsManager() {
     });
     setFile(null);
     setPreview(ad.mediaUrl || "");
+    setPreviewKind(ad.mediaType === "video" ? "video" : "image");
     modal.onOpen();
   };
 
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const onPick = (e) => {
+  const onPick = async (e) => {
     const f = e.target.files?.[0] || null;
+    if (f && f.type.startsWith("video/")) {
+      const problem = await checkVideo(f).catch((err) => err.message);
+      if (problem) {
+        toast({ title: "This video cannot be used", description: problem, status: "warning", duration: 6000, isClosable: true });
+        e.target.value = "";
+        return;
+      }
+    }
     setFile(f);
-    if (f) setPreview(URL.createObjectURL(f));
+    if (f) {
+      setPreview(URL.createObjectURL(f));
+      setPreviewKind(f.type.startsWith("video/") ? "video" : "image");
+    }
   };
 
   const save = async () => {
@@ -130,27 +144,38 @@ export default function AdsManager() {
       return;
     }
     if (!editing && !file) {
-      toast({ title: "Choose an image for the ad.", status: "warning", duration: 3000 });
+      toast({ title: "Choose an image or a video for the ad.", status: "warning", duration: 3000 });
       return;
     }
     if (form.startDay && form.endDay && form.endDay < form.startDay) {
       toast({ title: "End date is before the start date.", status: "warning", duration: 3000 });
       return;
     }
-    const fd = new FormData();
-    fd.append("name", form.name.trim());
-    fd.append("linkUrl", form.linkUrl.trim());
-    fd.append("ctaText", form.ctaText.trim());
-    fd.append("active", String(form.active));
-    fd.append("startAt", startOfDayIso(form.startDay));
-    fd.append("endAt", endOfDayIso(form.endDay));
-    fd.append("segments", form.segments.join(","));
-    fd.append("utmCampaign", form.utmCampaign.trim());
-    if (file) fd.append("media", file);
+    const fields = {
+      name: form.name.trim(),
+      linkUrl: form.linkUrl.trim(),
+      active: String(form.active),
+      startAt: startOfDayIso(form.startDay),
+      endAt: endOfDayIso(form.endDay),
+      segments: form.segments.join(","),
+      utmCampaign: form.utmCampaign.trim(),
+    };
+    const isVideo = !!file && file.type.startsWith("video/");
     setSaving(true);
     try {
-      if (editing) await client.put(`/api/v1/admin/ads/${editing.id}`, fd);
-      else await client.post("/api/v1/admin/ads", fd);
+      let body;
+      if (isVideo) {
+        // Video: straight to S3 first, then save the ad with the upload keys.
+        setUploadPct(0);
+        const keys = await uploadVideo(file, (p) => setUploadPct(Math.round(p * 100)));
+        body = { ...fields, ...keys };
+      } else {
+        body = new FormData();
+        for (const [k, v] of Object.entries(fields)) body.append(k, v);
+        if (file) body.append("media", file);
+      }
+      if (editing) await client.put(`/api/v1/admin/ads/${editing.id}`, body);
+      else await client.post("/api/v1/admin/ads", body);
       toast({ title: editing ? "Ad updated" : "Ad created", status: "success", duration: 2000 });
       modal.onClose();
       load();
@@ -158,6 +183,7 @@ export default function AdsManager() {
       toast({ title: "Could not save the ad", description: errMsg(e), status: "error", duration: 5000, isClosable: true });
     } finally {
       setSaving(false);
+      setUploadPct(null);
     }
   };
 
@@ -191,6 +217,7 @@ export default function AdsManager() {
       </Flex>
 
       <AdSettingsCard runningCount={running} />
+      <AdSpecsCard />
 
       {loadError ? (
         <Alert status="error" mt={4}>
@@ -232,9 +259,9 @@ export default function AdsManager() {
                           <Text fontSize="xs" color="gray.500" noOfLines={1} maxW="260px">
                             {ad.linkUrl}
                           </Text>
-                          {ad.ctaText ? (
-                            <Badge mt={1} bg={RIBBON_BLUE} color="white">
-                              {ad.ctaText}
+                          {ad.mediaType === "video" ? (
+                            <Badge mt={1} colorScheme="purple">
+                              Video
                             </Badge>
                           ) : null}
                         </Box>
@@ -293,16 +320,14 @@ export default function AdsManager() {
                     <Input value={form.linkUrl} onChange={(e) => set("linkUrl")(e.target.value)} placeholder="https://…" />
                     <FormHelperText>UTM tags are added automatically unless the link already has its own.</FormHelperText>
                   </FormControl>
-                  <FormControl>
-                    <FormLabel>Ribbon text</FormLabel>
-                    <Input value={form.ctaText} onChange={(e) => set("ctaText")(e.target.value)} maxLength={30} placeholder="Shop now" />
-                    <FormHelperText>Blue half-width ribbon at the bottom. Leave empty for no ribbon. Up to 30 characters.</FormHelperText>
-                  </FormControl>
                   <FormControl isRequired={!editing}>
-                    <FormLabel>Image (portrait, 9:16 works best)</FormLabel>
-                    <Input type="file" accept="image/*" p={1} onChange={onPick} />
+                    <FormLabel>Image or video (portrait, 9:16 works best)</FormLabel>
+                    <Input type="file" accept="image/*,video/mp4" p={1} onChange={onPick} />
                     <FormHelperText>
-                      Cropped to 1080×1920. Up to 10 MB. {editing ? "Leave empty to keep the current image." : ""}
+                      Image: cropped to 1080×1920, up to 10 MB. Video: MP4, up to 30 seconds and 20 MB; it plays muted
+                      with a speaker button, and the poster is taken from its first second. Design to the Ad specifications above
+                      for the best quality at the smallest size.{" "}
+                      {editing ? "Leave empty to keep the current media." : ""}
                     </FormHelperText>
                   </FormControl>
                   <HStack spacing={4}>
@@ -352,7 +377,7 @@ export default function AdsManager() {
                 <Text fontSize="sm" fontWeight="semibold" mb={2}>
                   Preview
                 </Text>
-                <AdPreview image={preview} ctaText={form.ctaText} />
+                <AdPreview src={preview} kind={previewKind} />
               </Box>
             </Flex>
           </ModalBody>
@@ -360,7 +385,7 @@ export default function AdsManager() {
             <Button mr={3} onClick={modal.onClose} variant="ghost">
               Cancel
             </Button>
-            <Button colorScheme="teal" onClick={save} isLoading={saving}>
+            <Button colorScheme="teal" onClick={save} isLoading={saving} loadingText={uploadPct !== null ? `Uploading video ${uploadPct}%` : "Saving"}>
               {editing ? "Save changes" : "Create ad"}
             </Button>
           </ModalFooter>
@@ -370,38 +395,94 @@ export default function AdsManager() {
   );
 }
 
-// Phone-shaped preview: what a reader sees.
-function AdPreview({ image, ctaText }) {
+// Phone-shaped preview: what a reader sees — the clean card (four rounded
+// corners, tiny "Ad" mark); a video plays muted with the speaker button.
+function AdPreview({ src, kind }) {
   return (
-    <Box position="relative" w="216px" h="384px" bg="gray.200" borderRadius="xl" overflow="hidden" borderWidth="1px">
-      {image ? (
-        <Image src={image} alt="" w="100%" h="100%" objectFit="cover" />
-      ) : (
+    <Box position="relative" w="216px" h="384px" bg="gray.200" borderRadius="12px" overflow="hidden" borderWidth="1px">
+      {!src ? (
         <Flex h="100%" align="center" justify="center" color="gray.500" fontSize="sm">
-          No image yet
+          No image or video yet
         </Flex>
+      ) : kind === "video" ? (
+        <video src={src} muted autoPlay loop playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      ) : (
+        <Image src={src} alt="" w="100%" h="100%" objectFit="cover" />
       )}
-      <Box position="absolute" top="8px" left="8px" bg="blackAlpha.600" color="white" fontSize="10px" fontWeight="bold" px={2} py="2px" borderRadius="md">
+      <Text position="absolute" top="6px" right="8px" color="whiteAlpha.800" fontSize="9px" fontWeight="semibold" textShadow="0 0 2px rgba(0,0,0,0.6)">
         Ad
-      </Box>
-      {ctaText ? (
-        <Box
-          position="absolute"
-          left={0}
-          bottom="28px"
-          w="50%"
-          bg={RIBBON_BLUE}
-          color="white"
-          fontWeight="bold"
-          fontSize="13px"
-          px={3}
-          py={2}
-          borderRightRadius="8px"
-          noOfLines={1}
-        >
-          {ctaText}
-        </Box>
+      </Text>
+      {kind === "video" && src ? (
+        <Flex position="absolute" right="8px" bottom="8px" w="24px" h="24px" borderRadius="full" bg="blackAlpha.600" color="white" align="center" justify="center" fontSize="12px">
+          🔇
+        </Flex>
       ) : null}
+    </Box>
+  );
+}
+
+// The specification to design ads to (owner, 2026-10-07: fixed reference
+// text, not measured from uploads). Chosen for the best picture on a phone at
+// the smallest file — see CHANGELOG 2026-10-07 for the reasoning.
+const SPEC_ROWS = [
+  ["Shape", "Portrait 9:16, full card", "Portrait 9:16, full card"],
+  ["Resolution", "1080 × 1920 px", "720 × 1280 px (do not upload 1080p — double the data, no visible gain on a phone card)"],
+  ["File type", "JPG (quality 80) or WebP, sRGB colour", "MP4 — H.264 video (High profile, yuv420p 8-bit) + AAC audio"],
+  ["Target file size", "Under 400 KB (limit 10 MB)", "About 2 MB for 6–8 s, 4 MB for 15 s (limit 20 MB)"],
+  ["Length", "—", "6–15 s best; 30 s maximum. It loops, so make the end lead back into the start"],
+  ["Video quality", "—", "30 fps (or the source's 24/25 — never raise it); about 2 Mbps (CRF 23); keyframe every 2 s; AAC 128 kbps, 48 kHz"],
+  ["Fast start", "—", "On (\"Web optimized\" / \"Fast start\" / +faststart) so it plays before fully downloaded"],
+  ["Sound", "—", "Starts muted; readers tap the speaker for sound — put captions or on-screen text on anything spoken"],
+  ["Safe zone (1080 × 1920 grid)", "Text and logos at least 100 px from left/right and 160 px from top/bottom", "Same, and keep the bottom-right 220 × 220 px clear (speaker button)"],
+  ["Keep clear", "Top-right 220 × 140 px (small \"Ad\" mark)", "Top-right 220 × 140 px and bottom-right 220 × 220 px"],
+];
+
+const FFMPEG_RECIPE =
+  'ffmpeg -i input.mp4 -vf "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280" ' +
+  "-c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -maxrate 2.5M -bufsize 5M -g 60 " +
+  "-c:a aac -b:a 128k -ar 48000 -movflags +faststart output.mp4";
+
+function AdSpecsCard() {
+  return (
+    <Box borderWidth="1px" borderRadius="lg" p={4} mt={4} fontSize="sm">
+      <Text fontWeight="semibold" mb={1}>
+        Ad specifications — design every ad to these
+      </Text>
+      <Text color="gray.500" fontSize="xs" mb={3}>
+        Best picture on a phone at the smallest file. The card fills the reader's screen and is trimmed by up to about
+        6% at the edges depending on the phone, which the safe zone allows for.
+      </Text>
+      <Box overflowX="auto">
+        <Table size="sm">
+          <Thead>
+            <Tr>
+              <Th />
+              <Th>Image ad</Th>
+              <Th>Video ad</Th>
+            </Tr>
+          </Thead>
+          <Tbody>
+            {SPEC_ROWS.map(([label, image, video]) => (
+              <Tr key={label}>
+                <Td fontWeight="semibold" whiteSpace="nowrap">
+                  {label}
+                </Td>
+                <Td>{image}</Td>
+                <Td>{video}</Td>
+              </Tr>
+            ))}
+          </Tbody>
+        </Table>
+      </Box>
+      <Text fontWeight="semibold" mt={4} mb={1}>
+        Export recipe (free ffmpeg tool) — turns any portrait video into the ideal file
+      </Text>
+      <Box as="pre" bg="gray.50" borderWidth="1px" borderRadius="md" p={2} fontSize="xs" whiteSpace="pre-wrap" wordBreak="break-all">
+        {FFMPEG_RECIPE}
+      </Box>
+      <Text color="gray.500" fontSize="xs" mt={2}>
+        Tapping the ad opens its link in the reader's browser, with UTM tags (source "quickread") added automatically.
+      </Text>
     </Box>
   );
 }

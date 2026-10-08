@@ -72,6 +72,28 @@ to this deploy**. Takes about a minute. Then fix forward on `main`.
 - **Which app is running?** The dev build prints `Android Bundled …` in the bundler
   window on open; a preview/release APK never does and ignores local code changes.
 
+## S3 CORS rule for video ad uploads
+
+Video ads upload from the admin's browser straight to the `explora-content` bucket
+(signed URLs from `/api/v1/admin/ads/upload-url`). The bucket must allow that origin.
+AWS console → S3 → `explora-content` → **Permissions** → **Cross-origin resource sharing
+(CORS)** → Edit:
+
+```json
+[
+  {
+    "AllowedHeaders": ["*"],
+    "AllowedMethods": ["PUT"],
+    "AllowedOrigins": ["http://localhost:3000"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+Add the hosted admin's address to `AllowedOrigins` when the admin is deployed. Symptom
+when missing: "Upload to storage failed — network error or the S3 CORS rule is missing".
+
 ## Checking the hosted API by hand
 
 - `GET /api/v1/segments` — six sections with labels.

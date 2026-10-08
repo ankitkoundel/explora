@@ -182,8 +182,10 @@ admin panel (global kill switch). Days in stats are India time (UTC+5:30).
 |---|---|---|
 | GET / PUT | `/api/v1/admin/ads/settings` | `{ enabled, firstAfter (1–50, default 4), every (2–100, default 8), minGapSec (0–3600, default 120), sameAdCooldownMin (0–1440, default 180) }`. Pacing is enforced on the phone: an ad slot shows nothing unless all rules are met; the same ad is not repeated to a phone within the cooldown. |
 | GET | `/api/v1/admin/ads` | All ads, newest first, with lifetime `impressions`, `clicks`, `ctr`. |
-| POST | `/api/v1/admin/ads` | multipart: `media` (image ≤10 MB → 1080×1920 webp + 270×480 thumb in S3 `ads/`), `name`, `linkUrl` (required), `ctaText` (≤30, empty = no ribbon), `active`, `startAt`, `endAt` (ISO date/time or empty), `segments` (comma-separated keys), `utmCampaign`. Video files are refused until video support lands. |
+| POST | `/api/v1/admin/ads` | multipart: `media` (image ≤10 MB → 1080×1920 webp + 270×480 thumb in S3 `ads/`), `name`, `linkUrl` (required), `ctaText` (≤30, empty = no ribbon), `active`, `startAt`, `endAt` (ISO date/time or empty), `segments` (comma-separated keys), `utmCampaign`. Video files are not accepted here — videos use upload-url + JSON (below). `ctaText` is accepted but unused since 2026-10-06 (ribbon removed). |
 | PUT | `/api/v1/admin/ads/:id` | Same fields, all optional; a new `media` replaces the image. |
+| POST | `/api/v1/admin/ads/upload-url` | `{ kind: "video"\|"poster", size }` → `{ uploadUrl, key, contentType, fileUrl }`: 10-minute signed S3 PUT. Video: `video/mp4` ≤ 20 MB; poster: `image/jpeg` ≤ 2 MB. The browser PUTs the file with that Content-Type (and exact size). |
+| POST / PUT | `/api/v1/admin/ads[/:id]` (JSON) | Video ads: JSON body with the usual fields plus `videoKey` and `posterKey` from upload-url. Both objects are verified in S3 (type, size) before the ad is saved; `mediaType` becomes `video`, `thumbUrl` the poster. |
 | DELETE | `/api/v1/admin/ads/:id` | Removes the ad; its stats are kept (history/billing); S3 files stay. |
 | GET | `/api/v1/admin/ads/stats` | `?from=&to=` (YYYY-MM-DD, default last 30 days) `&ad=<id>` optional. Returns `daily` (per ad per day), `byAd`, `bySegment`, each with impressions, clicks, CTR. |
 

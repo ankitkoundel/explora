@@ -32,6 +32,10 @@ import SkeletonList from "./SkeletonList";
 const USAGE_TOTAL = "usage:total";
 const USAGE_SEG = (k) => `usage:seg:${k}`;
 
+// Bottom bar colour (TabPager navBar) and card corner radius (ItemCard image,
+// AdCard frame): the window cards move in is rounded at all four corners.
+const BAR_BLACK = "#000";
+const CARD_CORNER = 12;
 const TOP_SAFE_PAD =
   Platform.OS === "android"
     ? Math.max(StatusBar.currentHeight ?? 24, 24)
@@ -187,6 +191,22 @@ export default function SegmentPager({
   // 2026-10-06: an ad was placed in News, a neighbour, from mount events alone,
   // and appeared after one swipe).
   const swipeArrivalRef = useRef(false);
+  // Height the pager is actually given on screen. Cards are laid out at
+  // `usableHeight`, which runs under the app's bottom bar (and the phone's own
+  // navigation bar); an ad card is a clean framed image/video whose bottom
+  // corners and speaker button must show, so it is told how much to keep clear
+  // (owner test 2026-10-06: corners hidden, speaker half cut with a fixed 68 px).
+  const [viewportH, setViewportH] = useState(0);
+  // Flush with the bottom bar (owner, 2026-10-06: no strip between card and bar).
+  const adBottomGap = viewportH ? Math.max(0, usableHeight - (viewportH - TOP_SAFE_PAD)) : 108;
+  // ROUNDED VIEWING WINDOW (owner, 2026-10-07). Cards move inside a window
+  // rounded at all four corners — white behind the top corners (under the
+  // section tabs), black behind the bottom ones (the bottom bar). A card
+  // dragged up or down slides under a rounded edge, never a square one, and
+  // every card, article or ad, in every section, rounds into the bar. A first
+  // version rounded each card's own bottom; that looked right at rest but
+  // showed square-vs-rounded corners mid-drag (owner test, same day).
+  const slotStyle = useMemo(() => ({ height: usableHeight, width: "100%" }), [usableHeight]);
   useEffect(() => () => clearTimeout(adImpressionTimer.current), []);
 
   useEffect(() => {
@@ -565,6 +585,7 @@ export default function SegmentPager({
     // path the swap is same-frame and this state never gets a frame to paint.
     <View
       pointerEvents={stale ? "none" : "auto"}
+      onLayout={(e) => setViewportH(e.nativeEvent.layout.height)}
       style={{
         flex: 1,
         paddingTop: TOP_SAFE_PAD,
@@ -572,6 +593,9 @@ export default function SegmentPager({
         opacity: stale ? 0.6 : 1,
       }}
     >
+      {/* Black behind the window's two bottom corners (the bottom bar's colour). */}
+      <View pointerEvents="none" style={styles.barUnderlay} />
+      <View style={styles.cardWindow}>
       <PagerView
         ref={pagerRef}
         style={{ flex: 1 }}
@@ -622,10 +646,22 @@ export default function SegmentPager({
           // follows this card.
           const swiped = swipeArrivalRef.current;
           swipeArrivalRef.current = false;
-          if (swiped && activeRef.current && !savedMode && !stale && !toastFired && curr && rows[pos + 1]?.kind !== "ad") {
-            const entry = requestAd(segmentKey);
-            if (entry) {
-              setAdRows((prev) => [...prev, { afterId: idOfItem(curr), entry, revealed: false }]);
+          // Placed up to TWO cards ahead of the one the reader would see it
+          // after (lookahead), so an image or video has two swipes to load
+          // before it is reached (owner test 2026-10-06: the video ad took
+          // time to load when placed only one card ahead). The ad still
+          // appears after the same number of cards; the store accounts for
+          // the lookahead when deciding it is due.
+          if (swiped && activeRef.current && !savedMode && !stale && !toastFired && curr) {
+            const lookahead = Math.max(0, Math.min(2, data.length - 1 - i));
+            const target = data[i + lookahead];
+            const targetId = idOfItem(target);
+            const taken = adRowsRef.current.some((r) => r.afterId === targetId);
+            if (target && !taken) {
+              const entry = requestAd(segmentKey, { lookahead });
+              if (entry) {
+                setAdRows((prev) => [...prev, { afterId: targetId, entry, revealed: false }]);
+              }
             }
           }
         }}
@@ -637,8 +673,10 @@ export default function SegmentPager({
           const shouldRender = near || renderedRef.current.has(i);
           if (row.kind === "ad") {
             return (
-              <View key={`slot-${i}`} style={{ height: usableHeight, width: "100%" }}>
-                {shouldRender ? <AdCard entry={row.adRow.entry} style={pageStyle} /> : null}
+              <View key={`slot-${i}`} style={slotStyle}>
+                {shouldRender ? (
+                  <AdCard entry={row.adRow.entry} style={pageStyle} isCurrent={i === index} bottomGap={adBottomGap} />
+                ) : null}
               </View>
             );
           }
@@ -658,10 +696,7 @@ export default function SegmentPager({
           // already, so this is the key it always assumed.
           const cardKey = String(item._id || item.id || i);
           return (
-            <View
-              key={`slot-${i}`}
-              style={{ height: usableHeight, width: "100%" }}
-            >
+            <View key={`slot-${i}`} style={slotStyle}>
               {!shouldRender ? null : i === 0 ? (
                 <ScrollView
                   style={{ flex: 1 }}
@@ -689,6 +724,7 @@ export default function SegmentPager({
           );
         })}
       </PagerView>
+      </View>
       {toast && (
         <Animated.View pointerEvents="none" style={[styles.toast, { opacity: toastOpacity }]}>
           <Text style={styles.toastTitle}>{toast.title}</Text>
@@ -700,6 +736,19 @@ export default function SegmentPager({
 }
 
 const styles = StyleSheet.create({
+  cardWindow: {
+    flex: 1,
+    overflow: "hidden",
+    borderRadius: CARD_CORNER,
+  },
+  barUnderlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: CARD_CORNER * 2,
+    backgroundColor: BAR_BLACK,
+  },
   // Shown whenever a segment resolves to zero items — an empty saved list, or a
   // category filter with no matches here. Before this, the skeleton simply never
   // faded and the screen looked stuck.

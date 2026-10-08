@@ -13,8 +13,10 @@
 //     GET    /settings   PUT /settings
 //     GET    /stats      ?from=YYYY-MM-DD&to=YYYY-MM-DD&ad=<id>
 //     GET    /           all ads with lifetime totals
-//     POST   /           multipart: media (image) + fields
-//     PUT    /:id        multipart: optional new media + fields
+//     POST   /upload-url presigned S3 PUT for a video or its poster (session 4)
+//     POST   /           multipart: media (image) + fields, OR JSON with
+//                        videoKey + posterKey (already uploaded) + fields
+//     PUT    /:id        same two shapes; media optional
 //     DELETE /:id        removes the ad; its stats are kept
 //
 // Envelope matches /api/v1: { ok, data } / { ok: false, error: { code, message } }.
@@ -25,6 +27,8 @@ const sharp = require("sharp");
 const { z } = require("zod");
 const { v4: uuidv4 } = require("uuid");
 const { Upload } = require("@aws-sdk/lib-storage");
+const { PutObjectCommand, HeadObjectCommand } = require("@aws-sdk/client-s3");
+const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 
 const Ad = require("../models/Ad");
 const AdSettings = require("../models/AdSettings");
@@ -111,6 +115,41 @@ async function storeImage(file) {
     putS3(`ads/thumbs/${id}.webp`, thumb, "image/webp"),
   ]);
   return { mediaType: "image", mediaUrl, thumbUrl };
+}
+
+/* ------------------------------ video ads ------------------------------ */
+// Videos go from the admin's browser STRAIGHT to S3 with a short-lived signed
+// URL (session 4): a 20 MB file through Render's small instance would be
+// fragile. The admin checks type, size and length (≤ 30 s) before uploading
+// and makes the poster from the first frame; the server signs exactly the
+// declared size, then — before saving the ad — checks both objects really
+// exist in S3 with the right type and size. Duration cannot be checked here
+// (no video tooling on the server); the admin page enforces it.
+const VIDEO_MAX = 20 * 1024 * 1024;
+const POSTER_MAX = 2 * 1024 * 1024;
+const VIDEO_KEY = /^ads\/videos\/[0-9a-f-]{36}\.mp4$/;
+const POSTER_KEY = /^ads\/thumbs\/[0-9a-f-]{36}\.jpg$/;
+const publicUrl = (Key) => `https://${S3_BUCKET}.s3.${process.env.AWS_REGION}.amazonaws.com/${Key}`;
+
+async function checkObject(Key, type, max) {
+  try {
+    const h = await s3.send(new HeadObjectCommand({ Bucket: S3_BUCKET, Key }));
+    if (String(h.ContentType || "") !== type) return `${Key}: wrong type ${h.ContentType}`;
+    if (!(h.ContentLength > 0 && h.ContentLength <= max)) return `${Key}: size ${h.ContentLength} not allowed`;
+    return null;
+  } catch {
+    return `${Key}: not found in storage — upload it first`;
+  }
+}
+
+// { videoKey, posterKey } in a JSON body -> media fields, or an error message.
+async function videoMedia(body) {
+  const videoKey = String(body?.videoKey || "");
+  const posterKey = String(body?.posterKey || "");
+  if (!VIDEO_KEY.test(videoKey) || !POSTER_KEY.test(posterKey)) return { error: "videoKey/posterKey are not valid upload keys" };
+  const errs = (await Promise.all([checkObject(videoKey, "video/mp4", VIDEO_MAX), checkObject(posterKey, "image/jpeg", POSTER_MAX)])).filter(Boolean);
+  if (errs.length) return { error: errs.join("; ") };
+  return { data: { mediaType: "video", mediaUrl: publicUrl(videoKey), thumbUrl: publicUrl(posterKey) } };
 }
 
 /* ---------------------------- field parsing ----------------------------- */
@@ -365,20 +404,57 @@ const withMedia = (req, res, next) =>
     return next();
   });
 
+// Video files never come through multer (they go straight to S3).
 const refuseVideo = (file) =>
   file && !String(file.mimetype || "").startsWith("image/")
-    ? "Only images are supported for now — video ads arrive in a later update"
+    ? "Videos are uploaded straight to storage from the admin page — refresh the page and try again"
     : null;
+
+const UploadUrlBody = z.object({
+  kind: z.enum(["video", "poster"]),
+  size: z.number().int().positive(),
+});
+
+adminAdsRouter.post("/upload-url", async (req, res) => {
+  const parsed = UploadUrlBody.safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "BAD_UPLOAD", "kind (video|poster) and size are required");
+  const { kind, size } = parsed.data;
+  const video = kind === "video";
+  if (size > (video ? VIDEO_MAX : POSTER_MAX)) {
+    return fail(res, 400, "TOO_LARGE", video ? "Video is larger than 20 MB" : "Poster is larger than 2 MB");
+  }
+  const contentType = video ? "video/mp4" : "image/jpeg";
+  const key = video ? `ads/videos/${uuidv4()}.mp4` : `ads/thumbs/${uuidv4()}.jpg`;
+  try {
+    const uploadUrl = await getSignedUrl(
+      s3,
+      new PutObjectCommand({ Bucket: S3_BUCKET, Key: key, ContentType: contentType, ContentLength: size }),
+      { expiresIn: 600 }
+    );
+    return ok(res, { uploadUrl, key, contentType, fileUrl: publicUrl(key) });
+  } catch (err) {
+    logger.error({ err: err.message }, "ads: signing upload failed");
+    return fail(res, 500, "SIGN_FAILED", "Could not prepare the upload");
+  }
+});
 
 adminAdsRouter.post("/", withMedia, async (req, res) => {
   const { data, error } = parseFields(req.body);
   if (error) return fail(res, 400, "BAD_FIELDS", error);
   if (!data.name || !data.linkUrl) return fail(res, 400, "BAD_FIELDS", "name and linkUrl are required");
-  if (!req.file) return fail(res, 400, "BAD_MEDIA", "An image is required");
   const videoErr = refuseVideo(req.file);
   if (videoErr) return fail(res, 400, "BAD_MEDIA", videoErr);
+  const isVideo = !req.file && req.body?.videoKey;
+  if (!req.file && !isVideo) return fail(res, 400, "BAD_MEDIA", "An image or a video is required");
   try {
-    const media = await storeImage(req.file);
+    let media;
+    if (isVideo) {
+      const v = await videoMedia(req.body);
+      if (v.error) return fail(res, 400, "BAD_MEDIA", v.error);
+      media = v.data;
+    } else {
+      media = await storeImage(req.file);
+    }
     const ad = await Ad.create({ ...data, ...media });
     logger.info({ id: String(ad._id), by: req.admin?.username }, "ads: created");
     return res.status(201).json({ ok: true, data: adminView(ad.toObject()) });
@@ -399,6 +475,11 @@ adminAdsRouter.put("/:id", withMedia, async (req, res) => {
     const ad = await Ad.findById(req.params.id);
     if (!ad) return fail(res, 404, "NOT_FOUND", "Ad not found");
     if (req.file) Object.assign(data, await storeImage(req.file));
+    else if (req.body?.videoKey) {
+      const v = await videoMedia(req.body);
+      if (v.error) return fail(res, 400, "BAD_MEDIA", v.error);
+      Object.assign(data, v.data);
+    }
     Object.assign(ad, data);
     if (ad.startAt && ad.endAt && ad.endAt <= ad.startAt) return fail(res, 400, "BAD_FIELDS", "endAt must be after startAt");
     await ad.save();
@@ -426,4 +507,4 @@ adminAdsRouter.delete("/:id", async (req, res) => {
   }
 });
 
-module.exports = { publicAdsRouter, adminAdsRouter, _test: { withUtm, dayKey, slug, parseFields, runningFilter } };
+module.exports = { publicAdsRouter, adminAdsRouter, _test: { withUtm, dayKey, slug, parseFields, runningFilter, videoMedia } };
