@@ -37,6 +37,10 @@ import { onVerticalDragging } from "../utils/gestureBus";
 import { setActiveSegment } from "../utils/activeSegment";
 import { primeSeen } from "../utils/seen";
 import { startAds } from "../utils/adStore";
+import { isPushOn, setPushEnabled, startPush, subscribeOpen } from "../utils/pushStore";
+import { getContentItem } from "../api/v1";
+import PushPrompt from "./PushPrompt";
+import ArticleReader from "./ArticleReader";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
@@ -172,6 +176,8 @@ const ProfileOverlay = memo(function ProfileOverlay({
   segments,
   savedCount,
   onApplyVisibility,
+  pushOn,
+  onTogglePush,
 }) {
   const [vis, setVis] = useState({});
 
@@ -219,6 +225,15 @@ const ProfileOverlay = memo(function ProfileOverlay({
               <Switch value={vis[s.key] ?? true} onValueChange={() => toggle(s.key)} />
             </View>
           ))}
+
+          {/* Notifications (feature/notifications): on = registered for push.
+              Off -> never asked again; on -> Android's dialog, or the phone's
+              settings when Android no longer shows it. */}
+          <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Notifications</Text>
+          <View style={styles.prefRow}>
+            <Text style={styles.prefLabel}>Breaking news notifications</Text>
+            <Switch value={!!pushOn} onValueChange={(v) => onTogglePush?.(v)} />
+          </View>
 
           <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Saved</Text>
           {/* Was a hardcoded empty state that never called getBookmarks — the
@@ -435,6 +450,9 @@ function TabPagerImpl() {
   const [searchInitSegKey, setSearchInitSegKey] = useState(null);
   const [searchResume, setSearchResume] = useState(null); // { segKey, query }
   const [searchFocus, setSearchFocus] = useState(null);   // { segKey, itemId }
+  // Notifications: profile switch state, and the article a tapped notification opens.
+  const [pushOn, setPushOn] = useState(isPushOn());
+  const [pushReader, setPushReader] = useState(null); // { segment, item }
   // Stable across renders (functional update, no deps) so SegmentPage's memo holds.
   const consumeFocus = useCallback((segKey) => {
     setSearchFocus((cur) => (cur?.segKey === segKey ? null : cur));
@@ -524,6 +542,7 @@ function TabPagerImpl() {
       if (!mounted) return;
       setBootState("ready");
       startAds(); // sold ads (feature/ads): config, pacing, event queue — never blocks startup
+      startPush(); // notifications (feature/notifications): prompts, registration, taps — never blocks startup
 
       const pos = {};
       segList.forEach((s, i) => (pos[s.key] = i));
@@ -646,6 +665,47 @@ function TabPagerImpl() {
     if (category) AsyncStorage.setItem(LAST_CATEGORY, category).catch(() => {});
     else AsyncStorage.removeItem(LAST_CATEGORY).catch(() => {});
   }, [category]);
+
+  // ---- Notifications (feature/notifications) -----------------------------
+  // Profile switch: reflects pushStore; refreshed each time the sheet opens
+  // (the reader may have changed it in the phone's settings meanwhile).
+  useEffect(() => {
+    if (profileOpen) setPushOn(isPushOn());
+  }, [profileOpen]);
+  const onTogglePush = useCallback(async (on) => {
+    setPushOn(on); // answer the switch at once; corrected below if Android says no
+    setPushOn(await setPushEnabled(on));
+  }, []);
+
+  // A tapped notification lands on its section — and on its article: the
+  // card is jumped to (as a search result is) and, when it has a full
+  // article, that page opens on top. If the section is hidden in the profile
+  // sheet, the reader lands on the first visible section.
+  const segsVisibleRef = useRef(segsVisible);
+  segsVisibleRef.current = segsVisible;
+  useEffect(
+    () =>
+      subscribeOpen(async ({ segment, itemId }) => {
+        setSearchOpen(false);
+        setProfileOpen(false);
+        const idx = segsVisibleRef.current.findIndex((s) => s.key === segment);
+        const page = idx >= 0 ? 1 + idx : 1;
+        if (idx >= 0 && itemId) setSearchFocus({ segKey: segment, itemId });
+        requestAnimationFrame(() => {
+          pagerRef.current?.setPage?.(page);
+          setIndex(page);
+        });
+        log("PUSH", "notification tap → navigate", { segment, itemId, page });
+        if (!itemId) return;
+        try {
+          const item = await getContentItem(segment, itemId);
+          if (item?.hasFullArticle) setPushReader({ segment, item });
+        } catch (e) {
+          log("PUSH", "article for notification not found", { segment, itemId, err: e?.message });
+        }
+      }),
+    []
+  );
 
   const onApplyVisibility = useCallback(async () => {
     await computeVisible(segsAll, adminPos);
@@ -1057,6 +1117,17 @@ function TabPagerImpl() {
         segments={segsAll}
         savedCount={savedCount}
         onApplyVisibility={onApplyVisibility}
+        pushOn={pushOn}
+        onTogglePush={onTogglePush}
+      />
+
+      {/* Notifications: our permission cards, and the article a tap opens. */}
+      <PushPrompt />
+      <ArticleReader
+        visible={!!pushReader}
+        segmentKey={pushReader?.segment}
+        item={pushReader?.item}
+        onClose={() => setPushReader(null)}
       />
 
       {/* Search overlay */}

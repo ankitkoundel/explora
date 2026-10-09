@@ -109,5 +109,10 @@ module.exports = {
     // Required by SDK 57's expo-image (the tool asked for this addition but
     // cannot write to a dynamic .js config itself).
     "expo-image",
+    // Push notifications (feature/notifications). Small status-bar icon colour
+    // = QuickRead teal; "news" is the Android channel the backend sends to.
+    // A white notification icon and Google's google-services.json follow in
+    // session 4 (Firebase).
+    ["expo-notifications", { color: "#12B5C2", defaultChannel: "news" }],
   ],
 };

@@ -1,5 +1,43 @@
 # CHANGELOG
 
+## 2026-10-09 — Notifications, session 3 of 4: the app (branch `feature/notifications`)
+
+**`utils/pushStore.js` (new)** — the owner's permission chronology on the phone: asked
+after `askAfterHours` with the app OR `askAfterSwipes` swipes (whichever first; the
+swipe count is real swipes in the section on screen, never mount/search selections);
+our card first, Android's dialog only after "Yes" (Android 12 and older have no dialog —
+their "Yes" is the consent, so nobody is registered before saying yes); "Not now" → again
+after `notNowDays`; blocked (Android "Don't allow", or switched off later in phone
+settings — noticed at every app open) → the reminder card at app open only: "Turn on"
+(Android's dialog while Android still allows it, otherwise the phone's settings; the
+result is picked up on return), "Not now" (`notNowDays`), "Ask me in a few months"
+(random `laterMinDays`–`laterMaxDays`). Switched off in the app → never asked. Timing
+and wording from `GET /api/v1/push/config` (saved on the phone). The anonymous Expo
+token is registered after consent and refreshed weekly. Android channel "news";
+notifications show even while the app is open.
+
+**Taps** — app open, in the background, or started by the tap: reported once (open
+count) and handed to TabPager, which lands on the section, jumps to the article's card
+(as a search result does) and, if it has a full article, opens it on top
+(`ArticleReader`). A section hidden in the profile sheet lands on the first visible one.
+
+**`components/PushPrompt.js` (new)** — the two cards, styled like the admin preview;
+back button / tap outside = "Not now".
+
+**Profile sheet** — new "Notifications · Breaking news notifications" switch (off =
+unregister and never ask; on = Android's dialog or the phone's settings).
+
+Also: `api/v1.js` (four push calls), `SegmentPager.js` (counts swipes),
+`app.config.js` (`expo-notifications` plugin: teal colour, channel "news"). New native
+dependency `expo-notifications` — the phone test happens in session 4, because Android
+needs Google's Firebase files before a phone can get a push token.
+
+**Tests.** The whole flow offline with a simulated clock and phone: 49 vs 50 swipes, Not
+now → 7 days, Yes + denied → blocked → reminder after 7 days, "few months" between 90 and
+180 days, Turn on → settings → allowed on return (registered), revoked in settings →
+reminder, profile off → unregistered and never asked, on again, a tap → one open report +
+the landing intent (duplicates ignored).
+
 ## 2026-10-08 — Notifications, session 2 of 4: admin (branch `feature/notifications`)
 
 New sidebar section **Notifications** (`pages/Notifications.jsx`):

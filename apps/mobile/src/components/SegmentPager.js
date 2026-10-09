@@ -21,6 +21,7 @@ import useSegmentList, { hasUnseenElsewhere, markSectionFinished } from "../hook
 import { markSeen } from "../utils/seen";
 import { subscribeActiveSegment } from "../utils/activeSegment";
 import { recordImpression, requestAd, revealAd, withdrawAd } from "../utils/adStore";
+import { noteSwipe } from "../utils/pushStore";
 import AdCard from "./AdCard";
 import { useFeedMode } from "../context/FeedMode";
 import { log } from "../utils/logger";
@@ -649,6 +650,8 @@ export default function SegmentPager({
           // follows this card.
           const swiped = swipeArrivalRef.current;
           swipeArrivalRef.current = false;
+          // Notifications: real swipes count toward "ask after N swipes".
+          if (swiped && activeRef.current && !savedMode) noteSwipe();
           // Placed up to TWO cards ahead of the one the reader would see it
           // after (lookahead), so an image or video has two swipes to load
           // before it is reached (owner test 2026-10-06: the video ad took
