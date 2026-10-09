@@ -66,6 +66,25 @@ Analysis on record in CHANGELOG 2026-08-31. Do not reopen these without the owne
   - Pull-to-refresh on non-news segments — DECIDED and DONE 2026-09-14: re-fetch THEN
     shuffle, and the shuffled order is the one cached (queue item D). News stays
     newest-first.
+  - Push notifications — DECIDED 2026-10-08, built on branch feature/notifications
+    (4 sessions: backend, admin, app, Firebase + build):
+    - Who: everyone who allows notifications. Version 1 is manual only.
+    - Where: each notification lands on a section, optionally a specific article.
+    - When: send now, or schedule for a date and time.
+    - Limits: none automatic; the admin shows "sent in the last 24 hours" (owner keeps
+      it minimal); a warning, not a block, for sends between 10 pm and 8 am IST.
+    - Permission flow (owner's chronology): (1) after install nothing can be sent;
+      (2) at 24 h with the app OR 50 swipes, whichever first, our card "Get breaking
+      news first? 🐒 / Allow notifications and we'll tell you when a big story breaks.
+      Only the big ones, never the noise." [Yes, notify me] [Not now]; (3) "Yes" →
+      Android's own dialog; (4) "Allow" → anonymous token registered; (5) every
+      notification reaches the phone, tap lands where chosen. "Not now" → asked again in
+      7 days. Readers who block (Android "Don't allow", or later in phone settings) get
+      "Notifications are off 🐒 / Turn them on and we'll tell you when a big story
+      breaks. Only the big ones, never the noise." [Turn on → phone settings] [Not now
+      = 7 days] [Ask me in a few months = random 90–180 days]. No "Don't ask again"
+      label (it would not be true). All wording and intervals editable in the admin.
+    - Counts per notification: targeted, accepted, delivered, opened.
   - Hide-seen system — SUPERSEDED 2026-10-02 by the owner: not hidden but "seen goes to
     the back", with a caught-up toast; built and verified 2026-10-03 (CHANGELOG,
     REGRESSION 18). Original note kept below for history.

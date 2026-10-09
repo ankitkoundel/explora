@@ -1,5 +1,38 @@
 # CHANGELOG
 
+## 2026-10-08 — Notifications, session 1 of 4: backend (branch `feature/notifications`)
+
+Owner decisions (recorded in full in PLAN.md): everyone who allows notifications
+receives them; each notification lands on a section, optionally a specific article;
+send now or schedule; no automatic cap, a "sent in the last 24 hours" counter instead;
+the permission flow is the owner's five-step chronology (ask after 24 h with the app OR
+50 swipes, our card first, Android's dialog only on "Yes", "Not now" = 7 days, blocked
+readers get a reminder card with "Ask me in a few months" = 3–6 months), with all
+wording editable in the admin. Stable point before this work: `main` at `3bc8750`.
+
+**Added.** Models `PushDevice` (anonymous Expo token, enabled flag), `PushNotification`
+(title, body, landing section + optional article, status, schedule, counts),
+`PushTicket` (receipt ids awaiting check), `PushOpen` (one open per phone),
+`PushSettings` (ask timing + the two cards' wording, owner defaults). Routes in
+`routes/pushRoutes.js`; sending in `utils/pushSender.js` through Expo's push service
+(`expo-server-sdk` 7.2.0, loaded with a dynamic import — it is an ES module): chunks of
+100, tickets stored, receipts checked ~15 min later (delivered count), tokens Expo calls
+`DeviceNotRegistered` disabled. A one-minute scheduler starts once MongoDB is connected;
+a scheduled notification is claimed atomically so it can never go out twice. Because
+Render's free plan sleeps, `GET /api/v1/push/tick?key=PUSH_CRON_SECRET` lets an outside
+cron wake the server (RUNBOOK).
+
+**`server.js`.** Routers mounted beside the ad routers; the admin-token gate exempts
+exactly the app's three push writes (register, unregister, opened), limited to 30/min
+per IP; scheduler started after the database connects.
+
+**Tests.** Offline against simulated storage and a simulated Expo service: config
+defaults (owner's wording), token validation, register/unregister, admin token on reads,
+section/article/time validation, send-now counts (targeted, accepted, failed), dead
+token disabled, receipts → delivered, opens once per phone, schedule → cancel → due send
+via tick, cron key, settings validation, 24-hour counter. `scripts/push-smoke.js` runs
+the same path against the real server and Expo (refuses if real phones are registered).
+
 ## 2026-10-08 — Admin: Ad specifications collapsed, at the bottom of the Ads page
 
 Owner request: the specifications table is reference material, not the first thing on the

@@ -85,10 +85,23 @@ app.use("/api", apiLimiter);
 app.use("/api/auth/login", loginLimiter);
 app.use("/api/v1/ads/events", adEventsLimiter);
 
+// Push (feature/notifications): the app's three small writes — register,
+// unregister, opened. A phone makes a handful a day; 30 a minute per IP is
+// generous for that and stops floods.
+const pushWritesLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: { code: "RATE_LIMITED", message: "Too many requests" } },
+});
+app.use(["/api/v1/push/register", "/api/v1/push/unregister", "/api/v1/push/opened"], pushWritesLimiter);
+
 /* ------------------------------- auth gate -------------------------------- */
 // Rule: all READS (GET) are public — the mobile app needs them.
 //       all WRITES (POST/PUT/PATCH/DELETE) require a valid admin token,
 //       except the login endpoint itself.
+const PUBLIC_PUSH_WRITES = new Set(["/api/v1/push/register", "/api/v1/push/unregister", "/api/v1/push/opened"]);
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
@@ -96,6 +109,9 @@ app.use((req, res, next) => {
   // The mobile app has no admin token; ad events are its only write
   // (feature/ads). Validated and rate-limited in routes/adRoutes.js + above.
   if (req.method === "POST" && req.path === "/api/v1/ads/events") return next();
+  // Push (feature/notifications): the app registers its anonymous push token
+  // and reports opens; validated in routes/pushRoutes.js, rate-limited above.
+  if (req.method === "POST" && PUBLIC_PUSH_WRITES.has(req.path)) return next();
   return requireAuth(req, res, next);
 });
 
@@ -134,6 +150,8 @@ const categoryRoutes = require("./routes/categoryRoutes");
 const segmentRoutes = require("./routes/segmentRoutes");
 const bulkUploadRoutes = require("./routes/bulkUploadRoutes");
 const { publicAdsRouter, adminAdsRouter } = require("./routes/adRoutes");
+const { publicPushRouter, adminPushRouter } = require("./routes/pushRoutes");
+const { startScheduler: startPushScheduler } = require("./utils/pushSender");
 
 
 app.use("/api/auth", authRoutes);
@@ -141,6 +159,9 @@ app.use("/api/auth", authRoutes);
 // requires a token on reads as well — ad stats are advertiser data.
 app.use("/api/v1/ads", publicAdsRouter);
 app.use("/api/v1/admin/ads", adminAdsRouter);
+// Push notifications (feature/notifications): same pattern as ads.
+app.use("/api/v1/push", publicPushRouter);
+app.use("/api/v1/admin/push", adminPushRouter);
 app.use("/api/v1", v1Public);
 app.use("/api/v1/admin", v1Admin);
 
@@ -190,6 +211,7 @@ async function connectWithRetry() {
     await mongoose.connect(process.env.MONGO_URI);
     logger.info("mongodb connected");
     console.log("✅ MongoDB connected");
+    startPushScheduler(); // scheduled notifications + delivery receipts, every minute
   } catch (err) {
     logger.error({ err: err.message }, "mongodb connection failed — retrying in 10s");
     console.error("❌ MongoDB connection error:", err.message, "(retrying in 10s)");

@@ -198,6 +198,40 @@ Models: `Ad`, `AdSettings` (one document, key `global`), `AdStat` (unique per ad
 segment). Smoke test: `node scripts/ads-smoke.js` from `apps/backend` with the server
 running — creates, reads, counts and then removes a ZZTEST ad, restoring settings.
 
+## Push notifications (feature/notifications, 2026-10-08)
+
+Sent through Expo's push service (Google FCM for Android). Phones are anonymous: only an
+Expo push token is stored. Every notification goes to every enabled phone and lands on a
+section, optionally one article in it.
+
+**Public (mobile app)**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/push/config` | `{ askAfterHours, askAfterSwipes, notNowDays, laterMinDays, laterMaxDays, ask: { title, body, yes, no }, reminder: { title, body, turnOn, notNow, later } }` — when and how the app asks. Cached 5 min. |
+| POST | `/api/v1/push/register` | `{ token, platform?, appVersion? }` — token must look like `ExponentPushToken[…]`. Upsert; re-enables a disabled phone. |
+| POST | `/api/v1/push/unregister` | `{ token }` — reader turned notifications off in the app. |
+| POST | `/api/v1/push/opened` | `{ notificationId, token }` — counted once per phone. |
+| GET | `/api/v1/push/tick?key=…` | Runs the scheduler (due sends + receipts). Only when `PUSH_CRON_SECRET` (≥ 16 chars) is set and matches; otherwise 404. For an outside cron while the server sleeps. |
+
+The three POSTs need **no token** (exempted from the admin gate in `server.js`) and are
+limited to 30 requests/min per IP.
+
+**Admin (Bearer token required on every route)**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/admin/push/summary` | `{ reachable, sentLast24h, scheduled }` — `sentLast24h` counts notifications that reached at least one phone (status `sent`/`sending`); a `failed` one (no phone accepted it) is not counted. |
+| GET / PUT | `/api/v1/admin/push/settings` | Fields as in `/config`; any subset on PUT. `askAfterHours` 0–720, `askAfterSwipes` 0–1000, `notNowDays` 1–90, `laterMinDays`/`laterMaxDays` 7–365 (max ≥ min). |
+| GET | `/api/v1/admin/push` | History, newest first (200): title, body, segment, itemId, itemTitle, status (`scheduled`/`sending`/`sent`/`failed`/`cancelled`), scheduledAt, sentAt, counts `{ targeted, accepted, failed, delivered, opened }`. |
+| POST | `/api/v1/admin/push` | `{ title ≤ 65, body ≤ 240, segment, itemId?, scheduledAt? (ISO with zone, ≥ 1 min ahead) }`. No `scheduledAt` = send now (201 at once; delivery continues). `itemId` must exist in that section. |
+| POST | `/api/v1/admin/push/:id/cancel` | Scheduled only (409 otherwise). |
+
+Counts: *accepted* = Expo took it; *delivered* = Expo's receipt (checked ~15 min later)
+confirms hand-over to Google; *opened* = readers who tapped it. Phones Expo reports as
+`DeviceNotRegistered` are disabled automatically. Smoke test: `node scripts/push-smoke.js`
+(refuses to send if real phones are registered).
+
 ## Known drift
 
 `POST /api/auth/login` is the live route, documented above, and DECIDED
