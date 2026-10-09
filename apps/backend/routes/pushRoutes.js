@@ -137,7 +137,12 @@ adminPushRouter.get("/summary", async (_req, res) => {
     const since = new Date(Date.now() - 24 * 3600 * 1000);
     const [reachable, sentLast24h, scheduled] = await Promise.all([
       PushDevice.countDocuments({ enabled: true }),
-      PushNotification.countDocuments({ status: { $in: ["sent", "sending"] }, sentAt: { $gte: since } }),
+      // Only notifications that reached a phone: a send to zero phones, or one
+      // no phone accepted, disturbed nobody and does not count.
+      PushNotification.countDocuments({
+        sentAt: { $gte: since },
+        $or: [{ status: "sending" }, { status: "sent", "counts.accepted": { $gt: 0 } }],
+      }),
       PushNotification.countDocuments({ status: "scheduled" }),
     ]);
     return ok(res, { reachable, sentLast24h, scheduled });

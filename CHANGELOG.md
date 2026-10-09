@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 2026-10-08 — Notifications, session 2 of 4: admin (branch `feature/notifications`)
+
+New sidebar section **Notifications** (`pages/Notifications.jsx`):
+- **Counters:** "Sent in the last 24 hours" (highlighted — the owner's tool for keeping
+  notifications minimal; counts only notifications that reached a phone), phones that will
+  receive, scheduled.
+- **New notification:** title (≤ 65) and text (≤ 240) with counters and phone-length hints;
+  **Lands on** a section, plus an optional article picked by searching that section; **Send
+  now** or **Schedule** (India-time picker); an Android-style preview; a confirmation
+  showing how many phones it goes to. Night warning (10 pm – 8 am India time) — a warning,
+  never a block. "No phones yet" note while nobody has allowed notifications.
+- **History:** title/text, where it lands, status, time (India), sent to, delivered,
+  opened, open rate; Cancel on scheduled ones; refreshes itself while one is sending.
+- **Permission prompts** (bottom, collapsed, like the ad specs): the timing (hours /
+  swipes / "Not now" days / few-months range) and both cards' wording with live previews
+  — the owner's defaults from session 1.
+
+`pages/Settings.jsx`: the two dead placeholder switches ("Enable Notifications", "Enable
+Data Saver Mode" — they only showed a message) are gone; Notifications links to the new
+page, Data Saver is shown as "not built yet". Routes in `App.jsx`, link in `Sidebar.jsx`.
+
+Backend fix: the 24-hour counter ignored failed sends but still counted a send to zero
+phones; it now counts only notifications at least one phone accepted (or still sending).
+
+Tests: page rendered against a fake API — counters, open rate, landing article, Cancel on
+scheduled, compose → article pick → confirm → correct request body, prompts collapsed then
+editable with previews.
+
 ## 2026-10-08 — Notifications, session 1 of 4: backend (branch `feature/notifications`)
 
 Owner decisions (recorded in full in PLAN.md): everyone who allows notifications
