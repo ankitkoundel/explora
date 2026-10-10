@@ -78,7 +78,8 @@ Analysis on record in CHANGELOG 2026-08-31. Do not reopen these without the owne
       news first? 🐒 / Allow notifications and we'll tell you when a big story breaks.
       Only the big ones, never the noise." [Yes, notify me] [Not now]; (3) "Yes" →
       Android's own dialog; (4) "Allow" → anonymous token registered; (5) every
-      notification reaches the phone, tap lands where chosen. "Not now" → asked again in
+      notification reaches the phone, tap lands where chosen — on the article's CARD
+      (owner, 2026-10-10: not the full-article page). "Not now" → asked again in
       7 days. Readers who block (Android "Don't allow", or later in phone settings) get
       "Notifications are off 🐒 / Turn them on and we'll tell you when a big story
       breaks. Only the big ones, never the noise." [Turn on → phone settings] [Not now

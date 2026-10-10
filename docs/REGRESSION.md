@@ -374,6 +374,13 @@ built halfway and never connected end to end. None was caused by 2D.
     on" opens Android's dialog or the phone's settings; enabling there and returning
     registers the phone. Profile → Notifications off → admin count drops; never asked again.
     Scheduled notification arrives at its time (with the Render cron set, RUNBOOK).
+    Landing (2026-10-10): a tap lands on the notified CARD with no first card shown and
+    no sideways slide — app open in another section, in the background, closed (also
+    when the target section was not open yet); never an old notification's target after
+    a restart. Manage pages: 🔔 sends with pre-filled text and the live phone count.
+    Normal start from the icon: no cover, usual first section. Status bar icons readable
+    over the white header in phone light AND dark mode. Profile: the last section on
+    cannot be switched off.
 
 22. **News source and time (2026-10-07).** Admin → News → upload or edit: "Source" and
     "Published at" (date-time picker) appear only on News. A News card shows

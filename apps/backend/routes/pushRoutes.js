@@ -237,11 +237,17 @@ adminPushRouter.post("/", async (req, res) => {
   }
   const { title, body, segment, itemId, scheduledAt } = parsed.data;
   let itemTitle = "";
+  let itemImage = "";
   if (itemId) {
     if (!isId(itemId)) return fail(res, 400, "BAD_ITEM", "itemId is not a valid id");
-    const item = await getModel(segment).findById(itemId).select("title").lean();
+    // .lean() without a projection list: sections name their fields differently
+    // (title / question; image / images[]).
+    const item = await getModel(segment).findById(itemId).lean();
     if (!item) return fail(res, 400, "BAD_ITEM", "That article is not in this section");
-    itemTitle = item.title || "";
+    itemTitle = item.title || item.question || "";
+    // The picture the card shows (full image), so the phone pre-loads exactly that.
+    const img = item.image || (Array.isArray(item.images) ? item.images[0] : "") || item.imageThumb || "";
+    itemImage = typeof img === "string" && /^https:\/\//.test(img) ? img : "";
   }
   const when = scheduledAt ? new Date(scheduledAt) : null;
   if (when && when.getTime() < Date.now() + 60 * 1000) {
@@ -254,6 +260,7 @@ adminPushRouter.post("/", async (req, res) => {
       segment,
       itemId,
       itemTitle,
+      itemImage,
       scheduledAt: when,
       status: when ? "scheduled" : "sending",
     });

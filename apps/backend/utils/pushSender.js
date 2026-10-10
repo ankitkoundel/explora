@@ -55,7 +55,7 @@ async function deliver(n) {
       sound: "default",
       channelId: "news",
       priority: "high",
-      data: { notificationId: String(n._id), segment: n.segment, itemId: n.itemId || "" },
+      data: { notificationId: String(n._id), segment: n.segment, itemId: n.itemId || "", image: n.itemImage || "" },
     }));
     const tickets = [];
     const dead = [];

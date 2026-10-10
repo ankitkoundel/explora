@@ -13,6 +13,9 @@ const PushNotificationSchema = new mongoose.Schema(
     segment: { type: String, required: true, maxlength: 40 }, // lands on this section
     itemId: { type: String, default: "" }, // optional: this article in it
     itemTitle: { type: String, default: "" }, // shown in the admin history
+    // The article's picture, sent with the notification so the phone can start
+    // downloading it the moment the notification arrives or is tapped.
+    itemImage: { type: String, default: "" },
     status: {
       type: String,
       enum: ["scheduled", "sending", "sent", "failed", "cancelled"],

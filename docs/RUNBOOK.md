@@ -105,7 +105,13 @@ when missing: "Upload to storage failed — network error or the S3 CORS rule is
   (A paid always-on plan makes the cron unnecessary.)
 - `EXPO_ACCESS_TOKEN` (optional): only if Expo "enhanced push security" is switched on
   for the project. Not needed by default.
-- Android delivery needs the FCM credentials uploaded to EAS (notifications session 4).
+- Android delivery: Firebase project "QuickRead" → `apps/mobile/google-services.json`
+  (in the repo; identifies the project) + the FCM V1 service-account key on expo.dev →
+  quickread → Credentials → Android → com.quickread.app (the secret; keep the JSON
+  outside the repo). Rotate: generate a new key in Firebase → Project settings → Service
+  accounts, upload it on expo.dev, delete the old key in Firebase.
+- A phone that switches notifications off in its own settings keeps counting as
+  reachable until QuickRead is next opened — Android tells no one earlier.
 
 ## Checking the hosted API by hand
 

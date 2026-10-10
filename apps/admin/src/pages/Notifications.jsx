@@ -93,6 +93,11 @@ export default function Notifications() {
   const toast = useToast();
   const [summary, setSummary] = useState(null);
   const [history, setHistory] = useState(null);
+  // History is long-lived: show the newest few, grow on request, and let the
+  // whole block fold away (owner, 2026-10-10).
+  const HISTORY_STEP = 10;
+  const [historyShown, setHistoryShown] = useState(HISTORY_STEP);
+  const historyOpen = useDisclosure({ defaultIsOpen: true });
   const [loadError, setLoadError] = useState(null);
 
   const load = useCallback(async () => {
@@ -108,6 +113,22 @@ export default function Notifications() {
   useEffect(() => {
     load();
   }, [load]);
+  // Phones register while this page is open (owner test 2026-10-10: the
+  // confirmation said "0 phones" for a phone that had just allowed). Counts
+  // refresh every 30 s and right before every send.
+  const refreshSummary = useCallback(async () => {
+    try {
+      const s = await client.get("/api/v1/admin/push/summary");
+      setSummary(s.data.data);
+      return s.data.data;
+    } catch {
+      return null;
+    }
+  }, []);
+  useEffect(() => {
+    const t = setInterval(refreshSummary, 30000);
+    return () => clearInterval(t);
+  }, [refreshSummary]);
   // While something is sending, refresh until it settles.
   useEffect(() => {
     if (!history?.some((n) => n.status === "sending")) return undefined;
@@ -141,15 +162,29 @@ export default function Notifications() {
 
       <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4} mb={6}>
         <StatBox label="Sent in the last 24 hours" value={summary?.sentLast24h} hint="notifications that reached at least one phone" highlight />
-        <StatBox label="Phones that will receive" value={summary?.reachable} hint="readers who allowed notifications" />
+        <StatBox
+          label="Phones that will receive"
+          value={summary?.reachable}
+          hint="readers who allowed notifications; one who switches them off in the phone's settings drops out the next time they open QuickRead"
+        />
         <StatBox label="Scheduled" value={summary?.scheduled} hint="waiting to go out" />
       </SimpleGrid>
 
-      <Composer reachable={summary?.reachable ?? 0} onSent={load} />
+      <Composer reachable={summary?.reachable ?? 0} onSent={load} refreshSummary={refreshSummary} />
 
-      <Heading size="md" mt={8} mb={2}>
-        History
-      </Heading>
+      <Button
+        variant="ghost"
+        size="md"
+        px={0}
+        mt={8}
+        mb={2}
+        onClick={historyOpen.onToggle}
+        aria-expanded={historyOpen.isOpen}
+        rightIcon={<Text as="span">{historyOpen.isOpen ? "▾" : "▸"}</Text>}
+      >
+        History{history ? ` (${history.length})` : ""}
+      </Button>
+      <Collapse in={historyOpen.isOpen} animateOpacity>
       {history === null ? (
         <Spinner />
       ) : history.length === 0 ? (
@@ -171,7 +206,7 @@ export default function Notifications() {
               </Tr>
             </Thead>
             <Tbody>
-              {history.map((n) => {
+              {history.slice(0, historyShown).map((n) => {
                 const st = STATUS[n.status] || { label: n.status, color: "gray" };
                 const rate = n.counts?.accepted ? `${((n.counts.opened / n.counts.accepted) * 100).toFixed(1)}%` : "—";
                 return (
@@ -217,11 +252,19 @@ export default function Notifications() {
               })}
             </Tbody>
           </Table>
+          {history.length > historyShown ? (
+            <Flex justify="center" mt={3}>
+              <Button size="sm" variant="outline" onClick={() => setHistoryShown((n) => n + HISTORY_STEP)}>
+                Show {Math.min(HISTORY_STEP, history.length - historyShown)} more of {history.length - historyShown}
+              </Button>
+            </Flex>
+          ) : null}
           <Text fontSize="xs" color="gray.500" mt={2}>
             "Delivered" is confirmed by Google about 15 minutes after sending. "Open rate" = opened ÷ accepted.
           </Text>
         </Box>
       )}
+      </Collapse>
 
       {/* Always last on the page, collapsed until opened (as on the Ads page). */}
       <PromptSettings />
@@ -242,7 +285,7 @@ function StatBox({ label, value, hint, highlight }) {
 }
 
 /* ------------------------------ composer ------------------------------ */
-function Composer({ reachable, onSent }) {
+function Composer({ reachable, onSent, refreshSummary }) {
   const toast = useToast();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -358,7 +401,14 @@ function Composer({ reachable, onSent }) {
               </Alert>
             ) : null}
             <Box>
-              <Button colorScheme="teal" isDisabled={!valid} onClick={confirm.onOpen}>
+              <Button
+                colorScheme="teal"
+                isDisabled={!valid}
+                onClick={async () => {
+                  await refreshSummary(); // the confirmation shows today's count, not the page-load count
+                  confirm.onOpen();
+                }}
+              >
                 {when === "now" ? "Send now…" : "Schedule…"}
               </Button>
             </Box>

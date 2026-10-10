@@ -1,5 +1,45 @@
 # CHANGELOG
 
+## 2026-10-10 — Notifications, session 4 of 4: Firebase, phone test, fixes (branch `feature/notifications`)
+
+**Setup (owner):** Firebase project "QuickRead" (Analytics off), Android app
+`com.quickread.app`, `apps/mobile/google-services.json` committed (identifies the
+project; not a secret); FCM V1 service-account key uploaded to EAS credentials (the
+secret — never in the repo); new development build. Notification icon: the monkey as a
+white silhouette with its outlines cut out (`src/assets/notification-icon.png`; Android
+draws only the shape), tinted teal.
+
+**Proven on the phone:** permission card at the configured swipe count → Yes → Android's
+dialog → registered; notifications arrive with the app closed, in the background and
+open; opened counts; reminder card; Turn on → phone settings → re-registered; profile
+switch off → unregistered; normal start from the icon unchanged.
+
+**Changed after the owner's tests:**
+- A tap lands on the article's CARD, no longer the full-article page (owner decision;
+  PLAN updated). The section switch is instant and a plain cover hides the feed until the
+  card is in place — the first thing seen is the notified card.
+- Landing fixes: the jump-to-card ran only when a list changed (notification targets in
+  an already-loaded section stayed on card 1) — it now runs when a target arrives; a
+  section created by the jump reported its native first page after the jump and undid it
+  — a 2.5 s guard now re-applies the jump to any page change the reader did not swipe;
+  a launch tap waits until sections are known; old taps are never replayed after a
+  restart (handled ids kept on the phone, Android's "last tap" cleared).
+- Speed: the launch tap is read before the sections load (cover at once, no search page
+  first); the notification carries the article's picture (`itemImage`, backend), which
+  the phone downloads on arrival (app open/in background) or first thing on tap.
+- Counts: the confirmation's phone count refreshes before every send (it showed a
+  page-load "0"); registration runs once (it ran twice after "Allow"); a phone that
+  switches notifications off in the phone's settings is unregistered the next time the
+  app opens (Android tells nobody earlier — explained under the admin's count) and is NOT
+  greeted with the reminder at once (it waits `notNowDays`); the profile-switch
+  unregister logs its result.
+- Admin: 🔔 **Notify** button on every article row in the Manage pages — dialog pre-filled
+  with the article's title and text (editable), lands on that card, "Send to N phones".
+- Profile sheet: at least one section always stays on (owner request).
+- Status bar: dark icons over the always-white header (Android had followed the phone's
+  dark theme → white icons on white); the article page uses theme-matched icons; re-
+  applied when the app returns to the foreground.
+
 ## 2026-10-09 — Notifications, session 3 of 4: the app (branch `feature/notifications`)
 
 **`utils/pushStore.js` (new)** — the owner's permission chronology on the phone: asked
