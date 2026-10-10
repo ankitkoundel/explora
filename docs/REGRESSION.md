@@ -364,6 +364,24 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+23. **Push notifications (feature/notifications).** Fresh install: no card before 50 swipes
+    or 24 hours; at the 50th swipe our card "Get breaking news first? 🐒" appears between
+    cards. "Not now" → nothing for 7 days. "Yes, notify me" → Android's dialog → Allow →
+    admin "Phones that will receive" goes up by one. Admin → send now landing on a News
+    article → the notification arrives (app closed, in the background, and open); tapping
+    it opens that article (full article page if it has one) and the admin's Opened count
+    rises once. "Don't allow" → the reminder card at the next app open after 7 days; "Turn
+    on" opens Android's dialog or the phone's settings; enabling there and returning
+    registers the phone. Profile → Notifications off → admin count drops; never asked again.
+    Scheduled notification arrives at its time (with the Render cron set, RUNBOOK).
+    Landing (2026-10-10): a tap lands on the notified CARD with no first card shown and
+    no sideways slide — app open in another section, in the background, closed (also
+    when the target section was not open yet); never an old notification's target after
+    a restart. Manage pages: 🔔 sends with pre-filled text and the live phone count.
+    Normal start from the icon: no cover, usual first section. Status bar icons readable
+    over the white header in phone light AND dark mode. Profile: the last section on
+    cannot be switched off.
+
 22. **News source and time (2026-10-07).** Admin → News → upload or edit: "Source" and
     "Published at" (date-time picker) appear only on News. A News card shows
     "<time> · <source>" under the summary: an item with neither shows the upload time

@@ -30,6 +30,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   View,
@@ -51,7 +52,7 @@ function pickSummary(item) {
 }
 
 export default function ArticleReader({ visible, segmentKey, item, onClose }) {
-  const { colors } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
   const id = item?.id || item?._id || null;
 
   const [full, setFull] = useState(null);
@@ -124,6 +125,9 @@ export default function ArticleReader({ visible, segmentKey, item, onClose }) {
       statusBarTranslucent
     >
       <View style={[styles.root, { backgroundColor: colors.background }]}>
+        {/* This page follows the app's theme, so its status-bar icons must too:
+            light icons on the dark page, dark icons on the light one. */}
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
         {/* header */}
         <View style={[styles.header, { borderBottomColor: colors.mutedText + "33" }]}>
           <Text

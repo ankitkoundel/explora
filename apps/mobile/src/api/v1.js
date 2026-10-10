@@ -62,3 +62,22 @@ export async function postAdEvents(events) {
   const { data } = unwrap(await client.post("/api/v1/ads/events", { events }));
   return data; // { accepted }
 }
+
+/* ------------------------- push notifications ------------------------- */
+// feature/notifications. See utils/pushStore for how the app uses these.
+export async function getPushConfig() {
+  const { data } = unwrap(await client.get("/api/v1/push/config"));
+  return data; // { askAfterHours, askAfterSwipes, notNowDays, laterMinDays, laterMaxDays, ask, reminder }
+}
+export async function registerPush(body) {
+  const { data } = unwrap(await client.post("/api/v1/push/register", body));
+  return data;
+}
+export async function unregisterPush(body) {
+  const { data } = unwrap(await client.post("/api/v1/push/unregister", body));
+  return data;
+}
+export async function reportPushOpened(body) {
+  const { data } = unwrap(await client.post("/api/v1/push/opened", body));
+  return data;
+}

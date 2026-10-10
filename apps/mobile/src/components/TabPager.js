@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   Image,
   Keyboard,
@@ -37,6 +38,8 @@ import { onVerticalDragging } from "../utils/gestureBus";
 import { setActiveSegment } from "../utils/activeSegment";
 import { primeSeen } from "../utils/seen";
 import { startAds } from "../utils/adStore";
+import { isPushOn, readLaunchTap, setPushEnabled, startPush, subscribeOpen } from "../utils/pushStore";
+import PushPrompt from "./PushPrompt";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
@@ -172,6 +175,8 @@ const ProfileOverlay = memo(function ProfileOverlay({
   segments,
   savedCount,
   onApplyVisibility,
+  pushOn,
+  onTogglePush,
 }) {
   const [vis, setVis] = useState({});
 
@@ -187,8 +192,12 @@ const ProfileOverlay = memo(function ProfileOverlay({
     })();
   }, [visible, segments]);
 
+  // At least one section always stays on (owner, 2026-10-10): with every
+  // section off the reader was left with only the search page.
+  const onCount = segments.filter((s) => vis[s.key] ?? true).length;
   const toggle = async (k) => {
     const v = !(vis[k] ?? true);
+    if (!v && onCount <= 1) return;
     setVis((m) => ({ ...m, [k]: v }));
     await AsyncStorage.setItem(SEG_VIS(k), String(v));
     onApplyVisibility?.(k, v);
@@ -213,12 +222,28 @@ const ProfileOverlay = memo(function ProfileOverlay({
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.sectionTitle}>Preferences</Text>
-          {segments.map((s) => (
-            <View key={s.key} style={styles.prefRow}>
-              <Text style={styles.prefLabel}>{s.label}</Text>
-              <Switch value={vis[s.key] ?? true} onValueChange={() => toggle(s.key)} />
-            </View>
-          ))}
+          {segments.map((s) => {
+            const on = vis[s.key] ?? true;
+            const lastOn = on && onCount <= 1;
+            return (
+              <View key={s.key} style={styles.prefRow}>
+                <Text style={styles.prefLabel}>{s.label}</Text>
+                <Switch value={on} disabled={lastOn} onValueChange={() => toggle(s.key)} />
+              </View>
+            );
+          })}
+          {onCount <= 1 ? (
+            <Text style={styles.prefHint}>At least one section stays on.</Text>
+          ) : null}
+
+          {/* Notifications (feature/notifications): on = registered for push.
+              Off -> never asked again; on -> Android's dialog, or the phone's
+              settings when Android no longer shows it. */}
+          <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Notifications</Text>
+          <View style={styles.prefRow}>
+            <Text style={styles.prefLabel}>Breaking news notifications</Text>
+            <Switch value={!!pushOn} onValueChange={(v) => onTogglePush?.(v)} />
+          </View>
 
           <Text style={[styles.sectionTitle, { marginTop: 16 }]}>Saved</Text>
           {/* Was a hardcoded empty state that never called getBookmarks — the
@@ -435,10 +460,23 @@ function TabPagerImpl() {
   const [searchInitSegKey, setSearchInitSegKey] = useState(null);
   const [searchResume, setSearchResume] = useState(null); // { segKey, query }
   const [searchFocus, setSearchFocus] = useState(null);   // { segKey, itemId }
+  // Notifications: profile switch state.
+  const [pushOn, setPushOn] = useState(isPushOn());
   // Stable across renders (functional update, no deps) so SegmentPage's memo holds.
+  // pushCover: a plain screen laid over the feed while a notification tap
+  // lands, lifted the moment the target card is in place — the reader's first
+  // sight is the notified article, never the first card and a jump
+  // (owner, 2026-10-10).
+  const [pushCover, setPushCover] = useState(false);
   const consumeFocus = useCallback((segKey) => {
     setSearchFocus((cur) => (cur?.segKey === segKey ? null : cur));
+    setPushCover(false);
   }, []);
+  useEffect(() => {
+    if (!pushCover) return undefined;
+    const t = setTimeout(() => setPushCover(false), 2500); // never stuck: lift even if not found
+    return () => clearTimeout(t);
+  }, [pushCover]);
   const [searchOrigin, setSearchOrigin] = useState(null); // 'categories' | 'feed' | null
 
   // -------- stripe scroller state
@@ -524,6 +562,7 @@ function TabPagerImpl() {
       if (!mounted) return;
       setBootState("ready");
       startAds(); // sold ads (feature/ads): config, pacing, event queue — never blocks startup
+      startPush(); // notifications (feature/notifications): prompts, registration, taps — never blocks startup
 
       const pos = {};
       segList.forEach((s, i) => (pos[s.key] = i));
@@ -646,6 +685,72 @@ function TabPagerImpl() {
     if (category) AsyncStorage.setItem(LAST_CATEGORY, category).catch(() => {});
     else AsyncStorage.removeItem(LAST_CATEGORY).catch(() => {});
   }, [category]);
+
+  // Status bar icons: the <StatusBar> element alone was not enough on the
+  // owner's phone (icons stayed white). Also set it directly, and again
+  // whenever the app comes back to the foreground — Android re-applies the
+  // phone theme's colour on resume.
+  useEffect(() => {
+    const apply = () => {
+      try {
+        StatusBar.setBarStyle("dark-content", false);
+      } catch {}
+    };
+    apply();
+    const sub = AppState.addEventListener("change", (st) => st === "active" && apply());
+    return () => sub.remove();
+  }, []);
+
+  // ---- Notifications (feature/notifications) -----------------------------
+  // Profile switch: reflects pushStore; refreshed each time the sheet opens
+  // (the reader may have changed it in the phone's settings meanwhile).
+  useEffect(() => {
+    if (profileOpen) setPushOn(isPushOn());
+  }, [profileOpen]);
+  const onTogglePush = useCallback(async (on) => {
+    setPushOn(on); // answer the switch at once; corrected below if Android says no
+    setPushOn(await setPushEnabled(on));
+  }, []);
+
+  // A tapped notification lands on its section and, when it names an article,
+  // ON THAT ARTICLE'S CARD — jumped to exactly as a search result is. The
+  // full-article page is NOT opened (owner, 2026-10-10: land on the card; the
+  // reader taps the text for Read More as usual). If the section is hidden in
+  // the profile sheet, the reader lands on the first visible section.
+  // A tap that opened the app arrives before the sections are known; it waits
+  // here until they are (owner test 2026-10-10).
+  const [pushOpen, setPushOpen] = useState(null); // { segment, itemId }
+  useEffect(() => {
+    const off = subscribeOpen((intent) => {
+      // Cover at once, so a cold start never shows the search page or another
+      // section first; lifted when the card is in place (consumeFocus).
+      if (intent.itemId) setPushCover(true);
+      setPushOpen({ ...intent });
+    });
+    readLaunchTap(); // started by a tap? know it before the sections finish loading
+    return off;
+  }, []);
+  useEffect(() => {
+    if (!pushOpen || !segsVisible.length) return;
+    const { segment, itemId } = pushOpen;
+    setPushOpen(null);
+    setSearchOpen(false);
+    setProfileOpen(false);
+    const idx = segsVisible.findIndex((s) => s.key === segment);
+    const page = idx >= 0 ? 1 + idx : 1;
+    if (idx >= 0 && itemId) {
+      setPushCover(true);
+      setSearchFocus({ segKey: segment, itemId });
+    }
+    requestAnimationFrame(() => {
+      // Straight there, no sideways slide through other sections.
+      const p = pagerRef.current;
+      if (p?.setPageWithoutAnimation) p.setPageWithoutAnimation(page);
+      else p?.setPage?.(page);
+      setIndex(page);
+    });
+    log("PUSH", "notification tap → navigate", { segment, itemId, page });
+  }, [pushOpen, segsVisible]);
 
   const onApplyVisibility = useCallback(async () => {
     await computeVisible(segsAll, adminPos);
@@ -828,6 +933,12 @@ function TabPagerImpl() {
 
   return (
     <View style={{ flex: 1, backgroundColor: "#fff" }}>
+      {/* Phone status bar (clock, signal, battery): DARK icons. The header
+          under it is always white, but Android picks the icon colour from the
+          phone's own theme — in dark mode it drew white icons on our white
+          header, invisible (owner, 2026-10-10). Other apps set it to contrast
+          with their own header, as this does. */}
+      <StatusBar barStyle="dark-content" />
       <PagerView
         ref={pagerRef}
         style={{ flex: 1 }}
@@ -1057,7 +1168,17 @@ function TabPagerImpl() {
         segments={segsAll}
         savedCount={savedCount}
         onApplyVisibility={onApplyVisibility}
+        pushOn={pushOn}
+        onTogglePush={onTogglePush}
       />
+
+      {/* Notification tap landing: covers the feed until the card is in place. */}
+      {pushCover ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, zIndex: 50, elevation: 50 }]} />
+      ) : null}
+
+      {/* Notifications: our permission cards. */}
+      <PushPrompt />
 
       {/* Search overlay */}
       <SearchScreen
@@ -1283,6 +1404,7 @@ const styles = StyleSheet.create({
     borderColor: "#eee",
   },
   prefLabel: { flex: 1, color: "#111" },
+  prefHint: { fontSize: 12, color: "#888", marginTop: 4 },
 
   emptyWrap: { paddingVertical: 20, alignItems: "center" },
   emptyTitle: { fontWeight: "700", color: "#111", marginBottom: 6 },

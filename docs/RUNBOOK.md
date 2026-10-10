@@ -94,6 +94,25 @@ AWS console → S3 → `explora-content` → **Permissions** → **Cross-origin 
 Add the hosted admin's address to `AllowedOrigins` when the admin is deployed. Symptom
 when missing: "Upload to storage failed — network error or the S3 CORS rule is missing".
 
+## Push notifications: scheduler and environment
+
+- Scheduled notifications and delivery receipts are handled by a one-minute timer in the
+  backend. **Render's free plan sleeps** after ~15 min idle, and a sleeping server sends
+  nothing. Fix (free): set `PUSH_CRON_SECRET` on Render (any random string, 16+ chars)
+  and create a job at cron-job.org calling
+  `https://explora-backend-qqhu.onrender.com/api/v1/push/tick?key=<PUSH_CRON_SECRET>`
+  every 5 minutes. It wakes the server and sends whatever is due; worst-case delay 5 min.
+  (A paid always-on plan makes the cron unnecessary.)
+- `EXPO_ACCESS_TOKEN` (optional): only if Expo "enhanced push security" is switched on
+  for the project. Not needed by default.
+- Android delivery: Firebase project "QuickRead" → `apps/mobile/google-services.json`
+  (in the repo; identifies the project) + the FCM V1 service-account key on expo.dev →
+  quickread → Credentials → Android → com.quickread.app (the secret; keep the JSON
+  outside the repo). Rotate: generate a new key in Firebase → Project settings → Service
+  accounts, upload it on expo.dev, delete the old key in Firebase.
+- A phone that switches notifications off in its own settings keeps counting as
+  reachable until QuickRead is next opened — Android tells no one earlier.
+
 ## Checking the hosted API by hand
 
 - `GET /api/v1/segments` — six sections with labels.

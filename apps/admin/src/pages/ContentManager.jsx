@@ -9,9 +9,10 @@ import {
   ModalOverlay, Select, Spinner, Table, Tbody, Td, Text, Textarea, Th, Thead,
   Tr, useDisclosure, useToast,
 } from "@chakra-ui/react";
-import { DeleteIcon, EditIcon } from "@chakra-ui/icons";
+import { BellIcon, DeleteIcon, EditIcon } from "@chakra-ui/icons";
 import { getSegmentMeta, detailOnlyFields } from "@explora/shared";
 import { toLocalInput } from "./dateTimeField";
+import QuickNotify from "./QuickNotify";
 import client from "../api/client";
 
 const PAGE_SIZE = 10;
@@ -31,6 +32,7 @@ export default function ContentManager() {
   const [categories, setCategories] = useState([]);
   const [editing, setEditing] = useState(null); // item being edited
   const { isOpen, onOpen, onClose } = useDisclosure();
+  const [notifyItem, setNotifyItem] = useState(null); // article for the quick "Notify" dialog
 
   const load = useCallback(async (p = 1, query = "") => {
     setLoading(true);
@@ -95,6 +97,15 @@ export default function ContentManager() {
   return (
     <Box>
       <Heading size="lg" mb={4}>Manage {meta.label}</Heading>
+      <QuickNotify
+        isOpen={!!notifyItem}
+        onClose={() => setNotifyItem(null)}
+        segment={segment}
+        label={meta.label}
+        item={notifyItem}
+        primaryField={meta.primary}
+        secondaryField={meta.secondary}
+      />
       <Flex gap={3} mb={4} align="center" wrap="wrap">
         <Input placeholder={`Search ${meta.label}...`} value={q} onChange={(e) => setQ(e.target.value)} maxW="320px" />
         <Text color="gray.500">{total} items</Text>
@@ -132,6 +143,9 @@ export default function ContentManager() {
                 <Td>{it.category ? <Badge colorScheme="teal">{it.category}</Badge> : <Badge>none</Badge>}</Td>
                 <Td whiteSpace="nowrap">{new Date(it.updatedAt).toLocaleDateString()}</Td>
                 <Td whiteSpace="nowrap">
+                  <IconButton size="sm" mr={1} icon={<BellIcon />} aria-label="Send a notification for this article"
+                    title="Notify readers" colorScheme="teal" variant="outline"
+                    onClick={() => setNotifyItem(it)} />
                   <IconButton size="sm" mr={1} icon={<EditIcon />} aria-label="Edit"
                     onClick={() => { setEditing(it); onOpen(); }} />
                   <IconButton size="sm" colorScheme="red" icon={<DeleteIcon />} aria-label="Delete"

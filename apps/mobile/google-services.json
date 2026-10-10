@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "912116964184",
+    "project_id": "quickread-1",
+    "storage_bucket": "quickread-1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:912116964184:android:c4cc83e213e6183adb632d",
+        "android_client_info": {
+          "package_name": "com.quickread.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD4Mfl6Czzku8_3438dHLFCAA8fQYmle_E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -21,6 +21,7 @@ import useSegmentList, { hasUnseenElsewhere, markSectionFinished } from "../hook
 import { markSeen } from "../utils/seen";
 import { subscribeActiveSegment } from "../utils/activeSegment";
 import { recordImpression, requestAd, revealAd, withdrawAd } from "../utils/adStore";
+import { noteSwipe } from "../utils/pushStore";
 import AdCard from "./AdCard";
 import { useFeedMode } from "../context/FeedMode";
 import { log } from "../utils/logger";
@@ -418,7 +419,19 @@ export default function SegmentPager({
   };
 
   // focusItemId seek logic...
-  const seekState = useRef({ target: null, tries: 0, lastLen: 0, done: false });
+  const seekState = useRef({ target: null, tries: 0, lastLen: 0, done: false, guardUntil: 0 });
+  // After a jump, hold the target for a moment. A section mounted by the jump
+  // reports its native initial page (0) AFTER our jump and threw the reader
+  // back to the first card; a list refresh can do the same (owner test
+  // 2026-10-10: "Why do seasons happen?" landed on "airplanes"). While the
+  // guard lasts, any page change the reader did not swipe is corrected.
+  const JUMP_GUARD_MS = 2500;
+  const targetRow = () => {
+    const s = seekState.current;
+    if (!s.target) return -1;
+    const ci = data.findIndex((it) => String(it?._id || it?.id) === s.target);
+    return ci < 0 ? -1 : rows.findIndex((r) => r.kind === "item" && r.ci === ci);
+  };
   useEffect(() => {
     if (!focusItemId) return;
     seekState.current = {
@@ -426,12 +439,27 @@ export default function SegmentPager({
       tries: 0,
       lastLen: 0,
       done: false,
+      guardUntil: 0,
     };
   }, [focusItemId]);
 
   useEffect(() => {
     const s = seekState.current;
-    if (!s.target || s.done) return;
+    if (!s.target) return;
+    if (s.done) {
+      // Guard: the list changed under a fresh jump — put the reader back.
+      if (Date.now() < s.guardUntil) {
+        const r = targetRow();
+        if (r >= 0 && r !== index) {
+          const p = pagerRef.current;
+          if (p?.setPageWithoutAnimation) p.setPageWithoutAnimation(r);
+          else p?.setPage?.(r);
+          setIndex(r);
+          log("SegPager", "jumpToId re-applied (list changed)", { seg: segmentKey, row: r });
+        }
+      }
+      return;
+    }
 
     const idx = data.findIndex(
       (it) => String(it?._id || it?.id) === s.target
@@ -444,6 +472,7 @@ export default function SegmentPager({
       else p?.setPage?.(rowIdx);
       setIndex(rowIdx);
       s.done = true;
+      s.guardUntil = Date.now() + JUMP_GUARD_MS;
       log("SegPager", "jumpToId", {
         seg: segmentKey,
         focusItemId: s.target,
@@ -481,7 +510,10 @@ export default function SegmentPager({
         loadMore?.();
       } catch {}
     }
-  }, [data, rows, segmentKey, onConsumeFocus, loadMore]);
+    // focusItemId too: when the target arrives while this section's list is
+    // already loaded and unchanged (a notification tap), nothing else would
+    // re-run the seek (owner test 2026-10-10: landed on the first card).
+  }, [focusItemId, data, rows, segmentKey, onConsumeFocus, loadMore]);
 
   // Was `loading && !items`, which never fired: items initialises to [] and an
   // empty array is truthy, so this guard was dead from the day it was written.
@@ -607,6 +639,19 @@ export default function SegmentPager({
         offscreenPageLimit={offscreenLimit}
         onPageSelected={(e) => {
           const pos = e.nativeEvent.position;
+          // Jump guard (see seekState): a page change the reader did not swipe,
+          // right after a jump, is the pager undoing it — re-apply the jump.
+          if (!swipeArrivalRef.current && Date.now() < seekState.current.guardUntil) {
+            const r = targetRow();
+            if (r >= 0 && r !== pos) {
+              const p = pagerRef.current;
+              if (p?.setPageWithoutAnimation) p.setPageWithoutAnimation(r);
+              else p?.setPage?.(r);
+              setIndex(r);
+              log("SegPager", "jumpToId re-applied (pager reset)", { seg: segmentKey, from: pos, row: r });
+              return;
+            }
+          }
           setIndex(pos);
           clearTimeout(adImpressionTimer.current);
           const row = rows[pos];
@@ -649,6 +694,8 @@ export default function SegmentPager({
           // follows this card.
           const swiped = swipeArrivalRef.current;
           swipeArrivalRef.current = false;
+          // Notifications: real swipes count toward "ask after N swipes".
+          if (swiped && activeRef.current && !savedMode) noteSwipe();
           // Placed up to TWO cards ahead of the one the reader would see it
           // after (lookahead), so an image or video has two swipes to load
           // before it is reached (owner test 2026-10-06: the video ad took

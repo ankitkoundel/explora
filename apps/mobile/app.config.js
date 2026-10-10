@@ -59,6 +59,10 @@ module.exports = {
   // Android identity - required by EAS Build. Permanent once published.
   android: {
     package: "com.quickread.app",
+    // Firebase project "QuickRead" (feature/notifications): lets Android give
+    // this app a push address. Identifies the project only — not a secret; the
+    // sending key lives in EAS credentials (FCM V1), never in the repo.
+    googleServicesFile: "./google-services.json",
     adaptiveIcon: {
       foregroundImage: "./src/assets/adaptive-icon.png",
       backgroundColor: "#12B5C2",
@@ -109,5 +113,12 @@ module.exports = {
     // Required by SDK 57's expo-image (the tool asked for this addition but
     // cannot write to a dynamic .js config itself).
     "expo-image",
+    // Push notifications (feature/notifications). Status-bar icon: the monkey
+    // as a white silhouette (Android shows only the shape), tinted QuickRead
+    // teal; "news" is the Android channel the backend sends to.
+    [
+      "expo-notifications",
+      { icon: "./src/assets/notification-icon.png", color: "#12B5C2", defaultChannel: "news" },
+    ],
   ],
 };

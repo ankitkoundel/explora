@@ -13,6 +13,7 @@ import FullArticle from "./pages/FullArticle";
 import Login from "./pages/Login";
 import AdsManager from "./pages/AdsManager";
 import AdStats from "./pages/AdStats";
+import Notifications from "./pages/Notifications";
 import { isLoggedIn } from "./api/client";
 import { SegmentsProvider } from "./context/SegmentsContext.jsx";
 
@@ -48,6 +49,7 @@ const App = () => {
             <Route path="/settings" element={<Settings />} />
             <Route path="/ads" element={<AdsManager />} />
             <Route path="/ads/stats" element={<AdStats />} />
+            <Route path="/notifications" element={<Notifications />} />
             <Route path="/article/:id" element={<FullArticle />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

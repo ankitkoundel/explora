@@ -1,5 +1,144 @@
 # CHANGELOG
 
+## 2026-10-10 — Notifications, session 4 of 4: Firebase, phone test, fixes (branch `feature/notifications`)
+
+**Setup (owner):** Firebase project "QuickRead" (Analytics off), Android app
+`com.quickread.app`, `apps/mobile/google-services.json` committed (identifies the
+project; not a secret); FCM V1 service-account key uploaded to EAS credentials (the
+secret — never in the repo); new development build. Notification icon: the monkey as a
+white silhouette with its outlines cut out (`src/assets/notification-icon.png`; Android
+draws only the shape), tinted teal.
+
+**Proven on the phone:** permission card at the configured swipe count → Yes → Android's
+dialog → registered; notifications arrive with the app closed, in the background and
+open; opened counts; reminder card; Turn on → phone settings → re-registered; profile
+switch off → unregistered; normal start from the icon unchanged.
+
+**Changed after the owner's tests:**
+- A tap lands on the article's CARD, no longer the full-article page (owner decision;
+  PLAN updated). The section switch is instant and a plain cover hides the feed until the
+  card is in place — the first thing seen is the notified card.
+- Landing fixes: the jump-to-card ran only when a list changed (notification targets in
+  an already-loaded section stayed on card 1) — it now runs when a target arrives; a
+  section created by the jump reported its native first page after the jump and undid it
+  — a 2.5 s guard now re-applies the jump to any page change the reader did not swipe;
+  a launch tap waits until sections are known; old taps are never replayed after a
+  restart (handled ids kept on the phone, Android's "last tap" cleared).
+- Speed: the launch tap is read before the sections load (cover at once, no search page
+  first); the notification carries the article's picture (`itemImage`, backend), which
+  the phone downloads on arrival (app open/in background) or first thing on tap.
+- Counts: the confirmation's phone count refreshes before every send (it showed a
+  page-load "0"); registration runs once (it ran twice after "Allow"); a phone that
+  switches notifications off in the phone's settings is unregistered the next time the
+  app opens (Android tells nobody earlier — explained under the admin's count) and is NOT
+  greeted with the reminder at once (it waits `notNowDays`); the profile-switch
+  unregister logs its result.
+- Admin: 🔔 **Notify** button on every article row in the Manage pages — dialog pre-filled
+  with the article's title and text (editable), lands on that card, "Send to N phones".
+- Profile sheet: at least one section always stays on (owner request).
+- Status bar: dark icons over the always-white header (Android had followed the phone's
+  dark theme → white icons on white); the article page uses theme-matched icons; re-
+  applied when the app returns to the foreground.
+
+## 2026-10-09 — Notifications, session 3 of 4: the app (branch `feature/notifications`)
+
+**`utils/pushStore.js` (new)** — the owner's permission chronology on the phone: asked
+after `askAfterHours` with the app OR `askAfterSwipes` swipes (whichever first; the
+swipe count is real swipes in the section on screen, never mount/search selections);
+our card first, Android's dialog only after "Yes" (Android 12 and older have no dialog —
+their "Yes" is the consent, so nobody is registered before saying yes); "Not now" → again
+after `notNowDays`; blocked (Android "Don't allow", or switched off later in phone
+settings — noticed at every app open) → the reminder card at app open only: "Turn on"
+(Android's dialog while Android still allows it, otherwise the phone's settings; the
+result is picked up on return), "Not now" (`notNowDays`), "Ask me in a few months"
+(random `laterMinDays`–`laterMaxDays`). Switched off in the app → never asked. Timing
+and wording from `GET /api/v1/push/config` (saved on the phone). The anonymous Expo
+token is registered after consent and refreshed weekly. Android channel "news";
+notifications show even while the app is open.
+
+**Taps** — app open, in the background, or started by the tap: reported once (open
+count) and handed to TabPager, which lands on the section, jumps to the article's card
+(as a search result does) and, if it has a full article, opens it on top
+(`ArticleReader`). A section hidden in the profile sheet lands on the first visible one.
+
+**`components/PushPrompt.js` (new)** — the two cards, styled like the admin preview;
+back button / tap outside = "Not now".
+
+**Profile sheet** — new "Notifications · Breaking news notifications" switch (off =
+unregister and never ask; on = Android's dialog or the phone's settings).
+
+Also: `api/v1.js` (four push calls), `SegmentPager.js` (counts swipes),
+`app.config.js` (`expo-notifications` plugin: teal colour, channel "news"). New native
+dependency `expo-notifications` — the phone test happens in session 4, because Android
+needs Google's Firebase files before a phone can get a push token.
+
+**Tests.** The whole flow offline with a simulated clock and phone: 49 vs 50 swipes, Not
+now → 7 days, Yes + denied → blocked → reminder after 7 days, "few months" between 90 and
+180 days, Turn on → settings → allowed on return (registered), revoked in settings →
+reminder, profile off → unregistered and never asked, on again, a tap → one open report +
+the landing intent (duplicates ignored).
+
+## 2026-10-08 — Notifications, session 2 of 4: admin (branch `feature/notifications`)
+
+New sidebar section **Notifications** (`pages/Notifications.jsx`):
+- **Counters:** "Sent in the last 24 hours" (highlighted — the owner's tool for keeping
+  notifications minimal; counts only notifications that reached a phone), phones that will
+  receive, scheduled.
+- **New notification:** title (≤ 65) and text (≤ 240) with counters and phone-length hints;
+  **Lands on** a section, plus an optional article picked by searching that section; **Send
+  now** or **Schedule** (India-time picker); an Android-style preview; a confirmation
+  showing how many phones it goes to. Night warning (10 pm – 8 am India time) — a warning,
+  never a block. "No phones yet" note while nobody has allowed notifications.
+- **History:** title/text, where it lands, status, time (India), sent to, delivered,
+  opened, open rate; Cancel on scheduled ones; refreshes itself while one is sending.
+- **Permission prompts** (bottom, collapsed, like the ad specs): the timing (hours /
+  swipes / "Not now" days / few-months range) and both cards' wording with live previews
+  — the owner's defaults from session 1.
+
+`pages/Settings.jsx`: the two dead placeholder switches ("Enable Notifications", "Enable
+Data Saver Mode" — they only showed a message) are gone; Notifications links to the new
+page, Data Saver is shown as "not built yet". Routes in `App.jsx`, link in `Sidebar.jsx`.
+
+Backend fix: the 24-hour counter ignored failed sends but still counted a send to zero
+phones; it now counts only notifications at least one phone accepted (or still sending).
+
+Tests: page rendered against a fake API — counters, open rate, landing article, Cancel on
+scheduled, compose → article pick → confirm → correct request body, prompts collapsed then
+editable with previews.
+
+## 2026-10-08 — Notifications, session 1 of 4: backend (branch `feature/notifications`)
+
+Owner decisions (recorded in full in PLAN.md): everyone who allows notifications
+receives them; each notification lands on a section, optionally a specific article;
+send now or schedule; no automatic cap, a "sent in the last 24 hours" counter instead;
+the permission flow is the owner's five-step chronology (ask after 24 h with the app OR
+50 swipes, our card first, Android's dialog only on "Yes", "Not now" = 7 days, blocked
+readers get a reminder card with "Ask me in a few months" = 3–6 months), with all
+wording editable in the admin. Stable point before this work: `main` at `3bc8750`.
+
+**Added.** Models `PushDevice` (anonymous Expo token, enabled flag), `PushNotification`
+(title, body, landing section + optional article, status, schedule, counts),
+`PushTicket` (receipt ids awaiting check), `PushOpen` (one open per phone),
+`PushSettings` (ask timing + the two cards' wording, owner defaults). Routes in
+`routes/pushRoutes.js`; sending in `utils/pushSender.js` through Expo's push service
+(`expo-server-sdk` 7.2.0, loaded with a dynamic import — it is an ES module): chunks of
+100, tickets stored, receipts checked ~15 min later (delivered count), tokens Expo calls
+`DeviceNotRegistered` disabled. A one-minute scheduler starts once MongoDB is connected;
+a scheduled notification is claimed atomically so it can never go out twice. Because
+Render's free plan sleeps, `GET /api/v1/push/tick?key=PUSH_CRON_SECRET` lets an outside
+cron wake the server (RUNBOOK).
+
+**`server.js`.** Routers mounted beside the ad routers; the admin-token gate exempts
+exactly the app's three push writes (register, unregister, opened), limited to 30/min
+per IP; scheduler started after the database connects.
+
+**Tests.** Offline against simulated storage and a simulated Expo service: config
+defaults (owner's wording), token validation, register/unregister, admin token on reads,
+section/article/time validation, send-now counts (targeted, accepted, failed), dead
+token disabled, receipts → delivered, opens once per phone, schedule → cancel → due send
+via tick, cron key, settings validation, 24-hour counter. `scripts/push-smoke.js` runs
+the same path against the real server and Expo (refuses if real phones are registered).
+
 ## 2026-10-08 — Admin: Ad specifications collapsed, at the bottom of the Ads page
 
 Owner request: the specifications table is reference material, not the first thing on the
