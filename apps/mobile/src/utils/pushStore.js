@@ -21,6 +21,20 @@
 //
 // 2. REGISTRATION — the token is sent after consent and refreshed weekly (or
 //    when it changes); the switch in the profile sheet unregisters it.
+//    Both directions survive a server that is asleep or a phone that is
+//    offline (fix/push-register-retry, owner test 2026-10-12: the phone was
+//    switched on while Render was asleep, the call was lost and the phone
+//    was never counted):
+//      - a failed registration marks the server copy as "not confirmed"
+//        (tokenAt = 0), retries after 1 minute and again after 5 minutes,
+//        and retries at every app open until it succeeds;
+//      - a failed unregistration is remembered (unregisterToken) and retried
+//        at every app open, so a reader who switched off never keeps getting
+//        notifications because the server missed the first call;
+//      - a registration always waits for a "forget me" call still on its way
+//        (owner test 2026-10-12: off then on sent both calls in the same
+//        second; against a slow-waking server they could land in the wrong
+//        order and the server would forget a phone whose switch is on).
 //
 // 3. TAPS — a tapped notification (app open, in the background, or started
 //    by the tap) is reported once (open count) and handed to TabPager as an
@@ -37,6 +51,9 @@ const STATE_KEY = "push:v1:state";
 const CONFIG_KEY = "push:v1:config";
 const DAY = 24 * 3600 * 1000;
 const TOKEN_REFRESH_MS = 7 * DAY;
+// In-session retries after a failed registration. A sleeping free Render
+// server needs about a minute to wake, so the first retry waits 1 minute.
+const RETRY_DELAYS_MS = [60 * 1000, 5 * 60 * 1000];
 
 const DEFAULT_CONFIG = {
   askAfterHours: 24,
@@ -64,7 +81,19 @@ const DEFAULT_CONFIG = {
 //         "blocked"  Android says no                -> reminder at nextAskAt
 //         "allowed"  registered
 //         "off"      switched off in the app        -> never asked
-let state = { firstOpenAt: 0, swipes: 0, status: "new", nextAskAt: 0, token: "", tokenAt: 0 };
+// tokenAt:          when the server last CONFIRMED this token; 0 = not
+//                   confirmed, so the next check sends it again.
+// unregisterToken:  a token the server still has to be told to forget
+//                   (the unregister call failed); "" = nothing pending.
+let state = {
+  firstOpenAt: 0,
+  swipes: 0,
+  status: "new",
+  nextAskAt: 0,
+  token: "",
+  tokenAt: 0,
+  unregisterToken: "",
+};
 let config = DEFAULT_CONFIG;
 let started = false;
 let prompt = null; // "ask" | "reminder" | null
@@ -127,28 +156,76 @@ async function permission() {
 // right after Android's dialog both ask for one (owner test 2026-10-10 showed
 // two identical calls in the same second).
 let registering = null;
+let retryTimer = null;
+let retryCount = 0;
+
 function register(force = false) {
   if (!registering) registering = doRegister(force).finally(() => (registering = null));
   return registering;
 }
+function clearRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  retryCount = 0;
+}
+function scheduleRetry() {
+  if (retryTimer || retryCount >= RETRY_DELAYS_MS.length) return;
+  const delay = RETRY_DELAYS_MS[retryCount];
+  retryCount += 1;
+  log("Push", "registration retry scheduled", { inSeconds: Math.round(delay / 1000) });
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (state.status === "allowed") register(false);
+  }, delay);
+}
 async function doRegister(force) {
+  // A "forget me" call still on its way must land first, or it could arrive
+  // after this registration and undo it.
+  if (unregistering) await unregistering.catch(() => {});
   try {
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: projectId() });
-    if (!token) return false;
+    if (!token) throw new Error("no token");
     if (force || token !== state.token || Date.now() - state.tokenAt > TOKEN_REFRESH_MS) {
       await registerPush({
         token,
         platform: Platform.OS === "ios" ? "ios" : "android",
         appVersion: Constants?.expoConfig?.version || "",
       });
-      setState({ token, tokenAt: Date.now() });
+      // Registered again: any forget-me call still pending is out of date.
+      setState({ token, tokenAt: Date.now(), unregisterToken: "" });
       log("Push", "registered");
     }
+    clearRetry();
     return true;
   } catch (e) {
-    warn("Push", "registration failed — will retry next launch", e?.message);
+    // Not confirmed by the server: the next check (retry timer or app open)
+    // must send it again, even though the token itself has not changed.
+    setState({ tokenAt: 0 });
+    warn("Push", "registration failed — will retry", e?.message);
+    scheduleRetry();
     return false;
   }
+}
+
+/** Tell the server to forget this phone. Remembered and retried if it fails. */
+let unregistering = null; // the "forget me" call on its way, if any
+function sendUnregister(reason) {
+  if (unregistering) return unregistering;
+  const token = state.unregisterToken || state.token;
+  if (!token) return Promise.resolve();
+  clearRetry(); // a registration retry must not undo this
+  setState({ tokenAt: 0, unregisterToken: token });
+  unregistering = (async () => {
+    try {
+      await unregisterPush({ token });
+      // Only clear it if no registration has replaced it meanwhile.
+      if (state.unregisterToken === token) setState({ unregisterToken: "" });
+      log("Push", "unregistered", { reason });
+    } catch (e) {
+      warn("Push", "unregister failed — will retry next launch", e?.message);
+    }
+  })().finally(() => (unregistering = null));
+  return unregistering;
 }
 
 /* ------------------------------- prompts ------------------------------- */
@@ -186,16 +263,17 @@ async function checkAtOpen() {
     // them with "Notifications are off" the moment they come back (owner test
     // 2026-10-10); the reminder waits the usual "Not now" interval.
     setState({ status: "blocked", nextAskAt: Date.now() + config.notNowDays * DAY });
-    if (state.token) {
-      unregisterPush({ token: state.token })
-        .then(() => log("Push", "unregistered — blocked in phone settings"))
-        .catch((e) => warn("Push", "unregister failed", e?.message));
-    }
+    sendUnregister("blocked in phone settings");
   } else if (state.status === "blocked" && p.granted) {
     setState({ status: "allowed" }); // switched back on in phone settings
     await register(true);
   }
-  if (state.status === "allowed") register(false);
+  if (state.status === "allowed") {
+    retryCount = 0; // a fresh open earns a fresh set of in-session retries
+    register(false);
+  } else if (state.unregisterToken) {
+    sendUnregister("retry of an earlier failed call"); // server missed it before
+  }
   const now = Date.now();
   if (dueReminder(now)) show("reminder");
   else if (dueAsk(now)) show("ask");
@@ -275,14 +353,7 @@ export async function setPushEnabled(on) {
   if (on) return turnOn();
   setState({ status: "off" });
   log("Push", "switched off in the app", { hasToken: !!state.token });
-  if (state.token) {
-    try {
-      await unregisterPush({ token: state.token });
-      log("Push", "unregistered — switched off in the app");
-    } catch (e) {
-      warn("Push", "unregister failed", e?.message);
-    }
-  }
+  await sendUnregister("switched off in the app");
   return false;
 }
 

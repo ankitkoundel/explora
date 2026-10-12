@@ -364,6 +364,20 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+24. **Push registration survives a sleeping server (2026-10-12).** Setup: backend in its
+    own terminal (`npm run backend`), phone bundler in another (`npm run dev:debug
+    --prefix apps/mobile`), admin in a third; disabling the firewall rule does NOT block
+    the phone. Checks: (a) server up — Profile → notifications off → `unregistered`; on
+    → `registered`; admin count back to 1. (b) Stop the backend (Ctrl+C), then off and on
+    once: `unregister failed — will retry next launch` appears BEFORE the `POST
+    .../push/register` line (never both in the same second), then `registration failed
+    — will retry` and `retry scheduled {"inSeconds": 60}`; start the backend → about a
+    minute later `register -> 200` / `registered` with no tap; admin count 1. (c) Stop
+    the backend, switch OFF only, start the backend, close and reopen the app →
+    `unregistered {"reason": "retry of an earlier failed call"}`; admin count 0. If
+    nothing prints at all, the dev build has lost Metro (screen lock / idle) — close and
+    reopen the app.
+
 23. **Push notifications (feature/notifications).** Fresh install: no card before 50 swipes
     or 24 hours; at the 50th swipe our card "Get breaking news first? 🐒" appears between
     cards. "Not now" → nothing for 7 days. "Yes, notify me" → Android's dialog → Allow →

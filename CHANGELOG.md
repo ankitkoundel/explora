@@ -1,5 +1,42 @@
 # CHANGELOG
 
+## 2026-10-12 — Preview build verified; push registration survives a sleeping server (branch `fix/push-register-retry`)
+
+**Preview build test (from `main` d56ee53, Render backend, mobile data) — PASSED:** phone
+counted in the admin; notification with the app closed → tap landed on the card in about a
+second; app in the background on another section → tap landed on the card in News; monkey
+icon shown; status bar icons dark and readable over the white header.
+
+**Bug found by that test:** the first "Phones that will receive" read 0. Notifications had
+been switched on at 5:38 am while the free Render server was asleep; the registration call
+was lost and the phone never tried again — it re-sends its token only when the token
+changes or is a week old, and an off/on in the profile keeps the same token. A real
+reader would silently never get notifications. Same gap in reverse: a "switch off" lost
+to a sleeping server left the phone counted and receiving.
+
+**Fix — `apps/mobile/src/utils/pushStore.js` only (no backend, no native change):**
+- A failed registration marks the server copy "not confirmed" (`tokenAt = 0`) and retries
+  after 1 minute, then 5 minutes, then at every app open until the server confirms it. The
+  1-minute first retry matches how long a sleeping free Render server takes to wake.
+- A failed "forget me" (unregister) is remembered (`unregisterToken`) and retried at every
+  app open until it goes through.
+- A registration always waits for a "forget me" call still on its way. Found in the test:
+  off then on sent both calls in the same second; against a slow-waking server they could
+  land in the wrong order and the server would forget a phone whose switch is on.
+- A "forget me" stops any pending registration retry, so a retry can never undo it.
+
+**Verified on the dev build (backend stopped to stand in for a sleeping server):** off →
+unregister failed and remembered; only then on → register failed → `retry scheduled
+{"inSeconds": 60}`; backend restarted → about a minute later `register -> 200`,
+`registered`, with no tap; admin count 1. Normal path (server up): off → unregistered,
+on → registered.
+
+**Test-method note:** disabling the "QuickRead backend 5000" firewall rule does NOT block
+the phone (another Windows rule allows Node); to fake a sleeping server run the backend
+alone (`npm run backend`) next to the phone bundler (`npm run dev:debug --prefix
+apps/mobile`) and stop it with Ctrl+C. Also seen: the dev build silently stops sending
+logs after the screen locks or sits idle — if nothing prints, close and reopen the app.
+
 ## 2026-10-10 — Notifications, session 4 of 4: Firebase, phone test, fixes (branch `feature/notifications`)
 
 **Setup (owner):** Firebase project "QuickRead" (Analytics off), Android app
