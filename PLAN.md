@@ -86,6 +86,12 @@ Analysis on record in CHANGELOG 2026-08-31. Do not reopen these without the owne
       = 7 days] [Ask me in a few months = random 90–180 days]. No "Don't ask again"
       label (it would not be true). All wording and intervals editable in the admin.
     - Counts per notification: targeted, accepted, delivered, opened.
+    - MERGED to `main` (d56ee53); preview build verified on mobile data
+      against Render 2026-10-12. Registration and switch-off now retry by themselves
+      when the server is asleep or the phone is offline (branch
+      `fix/push-register-retry`, 2026-10-12, REGRESSION 24). Still recommended: the
+      paid Render plan (no sleep — scheduled notifications on time, first calls never
+      lost).
   - Hide-seen system — SUPERSEDED 2026-10-02 by the owner: not hidden but "seen goes to
     the back", with a caught-up toast; built and verified 2026-10-03 (CHANGELOG,
     REGRESSION 18). Original note kept below for history.
