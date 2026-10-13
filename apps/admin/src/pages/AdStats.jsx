@@ -31,6 +31,7 @@ import {
 } from "@chakra-ui/react";
 import { SEGMENTS } from "@explora/shared";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 import { daysAgoIst, errMsg, pct, todayIst } from "./adsShared";
 
 export default function AdStats() {
@@ -98,9 +99,7 @@ export default function AdStats() {
 
   return (
     <Box>
-      <Heading size="lg" mb={4}>
-        Ad stats
-      </Heading>
+      <PageHeader title="Ad Stats" description="How often each ad was seen and tapped, by day and by section (India time)." />
 
       <Flex gap={4} wrap="wrap" align="flex-end" mb={6}>
         <FormControl w="180px">

@@ -1,17 +1,23 @@
 // Admin/src/pages/Login.jsx
+// Restyled 2026-10-12 (feature/admin-ui): deep-teal page with the monkey;
+// sign-in logic unchanged.
 import React, { useState } from "react";
 import {
   Box,
   Button,
+  Flex,
   FormControl,
   FormLabel,
   Heading,
+  Image,
   Input,
   Text,
   VStack,
 } from "@chakra-ui/react";
 import { useNavigate } from "react-router-dom";
 import { login } from "../api/client";
+import { UI } from "../theme";
+import monkey from "../assets/monkey.png";
 
 export default function Login() {
   const [username, setUsername] = useState("");
@@ -20,7 +26,8 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
 
-  const onSubmit = async () => {
+  const onSubmit = async (e) => {
+    e?.preventDefault();
     setError("");
     if (!username || !password) {
       setError("Enter username and password.");
@@ -30,14 +37,14 @@ export default function Login() {
     try {
       await login(username, password);
       navigate("/", { replace: true });
-    } catch (e) {
-      const status = e?.response?.status;
+    } catch (err) {
+      const status = err?.response?.status;
       if (status === 429) {
         setError("Too many attempts. Wait 15 minutes and try again.");
       } else if (status === 401) {
-        setError("Invalid credentials.");
+        setError("Wrong username or password.");
       } else {
-        setError("Cannot reach the server. Is the backend running?");
+        setError("Cannot reach the server. Is the backend running? (The free Render server can take a minute to wake up — try again.)");
       }
     } finally {
       setBusy(false);
@@ -45,26 +52,19 @@ export default function Login() {
   };
 
   return (
-    <Box
-      minH="100vh"
-      display="flex"
-      alignItems="center"
-      justifyContent="center"
-      bg="gray.50"
-    >
-      <Box bg="white" p={8} rounded="lg" shadow="md" w="360px">
+    <Flex minH="100vh" align="center" justify="center" bg={UI.sidebar} px={4}>
+      <Box as="form" onSubmit={onSubmit} bg="white" p={8} borderRadius="18px" w="100%" maxW="380px">
         <VStack spacing={5} align="stretch">
-          <Heading size="md" textAlign="center">
-            QuickRead Admin
-          </Heading>
+          <Flex direction="column" align="center" gap={2}>
+            <Image src={monkey} alt="" boxSize="64px" />
+            <Heading fontSize="24px">QuickRead Admin</Heading>
+            <Text fontSize="sm" color={UI.muted}>
+              Sign in to manage the app.
+            </Text>
+          </Flex>
           <FormControl>
             <FormLabel>Username</FormLabel>
-            <Input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoFocus
-              autoComplete="username"
-            />
+            <Input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" />
           </FormControl>
           <FormControl>
             <FormLabel>Password</FormLabel>
@@ -73,19 +73,18 @@ export default function Login() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
-              onKeyDown={(e) => e.key === "Enter" && onSubmit()}
             />
           </FormControl>
           {error ? (
-            <Text color="red.500" fontSize="sm">
+            <Text color="red.600" fontSize="sm" role="alert">
               {error}
             </Text>
           ) : null}
-          <Button colorScheme="teal" onClick={onSubmit} isLoading={busy}>
+          <Button type="submit" colorScheme="teal" isLoading={busy} size="lg">
             Sign in
           </Button>
         </VStack>
       </Box>
-    </Box>
+    </Flex>
   );
 }

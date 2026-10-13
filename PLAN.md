@@ -486,10 +486,9 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
     `/api/v1/segments`, and a segment-settings cache on mobile, since `ArticleReader`
     sits three layers below where segments are fetched. Same plumbing would serve any
     future per-segment reader setting.
-  - **`FullArticle.jsx` / `NewsUploadForm.jsx` are now dead** — the two disconnected
-    halves of the old attempt. Read More no longer uses either. Safe to delete along
-    with the `/article/:id` route in `App.jsx`; kept for one release in case anything
-    is referenced from them.
+  - ~~**`FullArticle.jsx` / `NewsUploadForm.jsx` are now dead**~~ — DELETED 2026-10-12
+    with the admin makeover (`feature/admin-ui`), together with the mock
+    `pages/Categories.jsx` and the `/categories` and `/article/:id` routes.
   - ~~**Bookmarks don't display**~~ ✅ **DONE 2026-08-20** (see CHANGELOG). Owner's
     design: saved articles are a browsable MODE, not a list — a "Saved" tile on the
     Categories page switches every segment to bookmarks-only, same cards and swipe.
@@ -542,6 +541,9 @@ early: cursor pagination + batched S3 deletes (originally Phase 3 items).
   10k docs/segment (local benchmark), no client-visible regressions.
 
 ### Phase 4 — Production deployment (fixes F8, F11, F20; enables real users)
+- **KEEP-AWAKE (2026-10-13):** cron-job.org pings `/health` every 10 min so the free
+  Render server never sleeps (CHANGELOG 2026-10-12 admin makeover entry). A bridge, not
+  the fix: paid plan before real readers.
 - **STARTED 2026-09-25:** backend live on Render (free tier) at
   https://explora-backend-qqhu.onrender.com; Atlas + S3 unchanged; release build
   profiles point at it; `docs/RUNBOOK.md` is real. Still open in this phase: Render paid

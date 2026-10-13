@@ -1,6 +1,7 @@
 // Frontend/src/pages/SegmentManager.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 import {
   Badge,
   Box,
@@ -387,9 +388,11 @@ export default function SegmentManager() {
   }, [rows, loading, busy, draggingId]);
 
   return (
-    <Box p={6}>
-      <Flex justify="space-between" align="center" mb={4}>
-        <Heading size="lg">Segment Manager</Heading>
+    <Box>
+      <PageHeader
+        title="Manage Segments"
+        description="Rename sections, turn them on or off, and drag to set their order. Each phone puts the reader's most-used sections first; this order breaks ties."
+        actions={
         <HStack>
           <Button
             onClick={load}
@@ -403,7 +406,7 @@ export default function SegmentManager() {
             Revert Changes
           </Button>
           <Button
-            colorScheme="blue"
+            colorScheme="teal"
             onClick={saveOrder}
             isLoading={saving}
             isDisabled={!dirty || loading}
@@ -411,13 +414,10 @@ export default function SegmentManager() {
             Save Order
           </Button>
         </HStack>
-      </Flex>
-
-      <Text color="gray.500" mb={3}>
-        Drag rows to change order. Saving sends a complete ordered list of IDs to the server.
-      </Text>
+        }
+      />
 
       {listUI}
     </Box>
   );
-}
+}

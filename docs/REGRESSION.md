@@ -364,6 +364,17 @@ built halfway and never connected end to end. None was caused by 2D.
     (CHANGELOG 2026-09-02, branch `gesture-experiments`); fixed where the
     decision is made.
 
+25. **Admin makeover (2026-10-12, feature/admin-ui).** Login: monkey on a deep-teal page;
+    Enter signs in. Sidebar: groups fold and stay folded after a reload; the group of the
+    open page never folds; the open page has a yellow marker; the foot names the server
+    ("Live server (Render)" with `VITE_API_BASE` on Render, "This computer" on localhost)
+    and Log out returns to the login page. Every page has a title and a one-line
+    description; no capital-letter table headers or badges; no blue buttons. Dashboard:
+    "Right now" numbers match the Notifications page (phones), the Ads page (on/off,
+    running) and the old totals; Manage / Add links per section work. `/categories` and
+    `/article/x` typed by hand land on the Dashboard. Manage page → "Add <section>" opens
+    that section's form. Everything in the Admin panel block above still applies.
+
 24. **Push registration survives a sleeping server (2026-10-12).** Setup: backend in its
     own terminal (`npm run backend`), phone bundler in another (`npm run dev:debug
     --prefix apps/mobile`), admin in a third; disabling the firewall rule does NOT block

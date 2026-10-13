@@ -41,8 +41,39 @@ client.interceptors.request.use((cfg) => {
   return cfg;
 });
 
+// SLEEPING SERVER (2026-10-13). On Render's free plan the server sleeps after
+// a quiet spell. While it wakes, Render answers with its own "Application
+// loading" WEB PAGE instead of our data. Pages then waited forever on numbers
+// that never came (owner test: Dashboard stuck on "Loading…" for 10+ minutes).
+// Now: a web page where data was expected counts as "server waking up". Reads
+// (GET) are retried every 10 s for up to 2 minutes — every retry also nudges
+// the server awake. Anything else fails at once with a plain message, so the
+// admin can press the button again. A paid plan never sleeps and never shows
+// this.
+const WAKE_RETRY_MS = 10000;
+const WAKE_MAX_TRIES = 12;
+const isWakePage = (res) => {
+  const type = String(res?.headers?.["content-type"] || "");
+  const body = res?.data;
+  return type.includes("text/html") || (typeof body === "string" && /^\s*</.test(body));
+};
+export const WAKING_MESSAGE = "The server is waking up — try again in a minute.";
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
 client.interceptors.response.use(
-  (res) => res,
+  async (res) => {
+    if (!isWakePage(res)) return res;
+    const cfg = res.config || {};
+    const tries = cfg.__wakeTries || 0;
+    if (String(cfg.method || "get").toLowerCase() === "get" && tries < WAKE_MAX_TRIES) {
+      await wait(WAKE_RETRY_MS);
+      return client({ ...cfg, __wakeTries: tries + 1 });
+    }
+    const err = new Error(WAKING_MESSAGE);
+    err.code = "SERVER_WAKING";
+    err.config = cfg;
+    return Promise.reject(err);
+  },
   (err) => {
     const status = err?.response?.status;
     const isLoginCall = String(err?.config?.url || "").includes("/api/auth/login");

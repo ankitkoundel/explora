@@ -13,6 +13,7 @@ import {
 } from "@chakra-ui/react";
 import { DeleteIcon } from "@chakra-ui/icons";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 
 const CategoryManager = () => {
   const [categories, setCategories] = useState([]);
@@ -99,8 +100,8 @@ const CategoryManager = () => {
   };
 
   return (
-    <Box p={6}>
-      <Heading mb={6}>Manage Categories</Heading>
+    <Box>
+      <PageHeader title="Manage Categories" description="Categories readers can filter by. Each needs a name and a picture." />
 
       <HStack spacing={4} mb={6}>
         <Input
@@ -113,7 +114,7 @@ const CategoryManager = () => {
           accept="image/*"
           onChange={(e) => setImage(e.target.files[0])}
         />
-        <Button colorScheme="blue" onClick={handleAddCategory} isLoading={loading}>
+        <Button colorScheme="teal" onClick={handleAddCategory} isLoading={loading}>
           Add
         </Button>
       </HStack>

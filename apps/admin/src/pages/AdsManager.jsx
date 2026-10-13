@@ -50,6 +50,7 @@ import {
 import { DeleteIcon, EditIcon } from "@chakra-ui/icons";
 import { SEGMENTS } from "@explora/shared";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 import { adStatus, endOfDayIso, errMsg, istDay, pct, startOfDayIso } from "./adsShared";
 import { checkVideo, uploadVideo } from "./adsUpload";
 
@@ -210,12 +211,15 @@ export default function AdsManager() {
 
   return (
     <Box>
-      <Flex align="center" justify="space-between" mb={4}>
-        <Heading size="lg">Ads</Heading>
-        <Button colorScheme="teal" onClick={openNew}>
-          New ad
-        </Button>
-      </Flex>
+      <PageHeader
+        title="Ads"
+        description="Sold ads shown as cards between articles. The switch turns every ad on or off for all readers."
+        actions={
+          <Button colorScheme="teal" onClick={openNew}>
+            New ad
+          </Button>
+        }
+      />
 
       <AdSettingsCard runningCount={running} />
 
