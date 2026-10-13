@@ -10,6 +10,7 @@
 // every row rejected.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 import { SEGMENTS, getSegmentMeta } from "@explora/shared";
 import {
   Box, Heading, VStack, Input, Button, Text, Select,
@@ -208,8 +209,8 @@ const BulkUpload = () => {
   };
 
   return (
-    <Box maxW="900px" mx="auto" py={8}>
-      <Heading size="lg" mb={6}>Bulk Upload Content</Heading>
+    <Box maxW="900px">
+      <PageHeader title="Bulk Upload" description="Add many articles at once from a CSV or JSON file. Rows that already exist are skipped." />
 
       <VStack align="stretch" spacing={4}>
         <Box>
@@ -262,7 +263,7 @@ const BulkUpload = () => {
 
         <HStack>
           <Button
-            colorScheme="blue"
+            colorScheme="teal"
             onClick={handleUpload}
             isLoading={uploading}
             loadingText="Uploading"

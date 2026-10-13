@@ -1,5 +1,75 @@
 # CHANGELOG
 
+## 2026-10-12 — Admin makeover (branch `feature/admin-ui`)
+
+**Look:** one theme for the whole admin (`src/theme.js`): colours from the app — the
+icon's teal, a deep-teal sidebar, cool off-white page, and the banana yellow used only as
+the marker on the page you are on. Fonts Nunito (headings, rounded like the wordmark) and
+Nunito Sans (text), from Google Fonts. Chakra's `teal` is remapped to the brand scale, so
+every existing teal button/switch/badge follows without page edits; the solid-button shade
+keeps white text readable. No all-caps anywhere: table headers and status badges are now
+sentence case. The three blue buttons (Save Order, Upload, Add category) are teal.
+
+**Shell:** new sidebar with the monkey, groups that fold (Overview / Manage content / Add
+content / Readers / Setup); the group holding the open page never folds; folding is
+remembered in the browser; "Add content" starts folded so the sidebar fits a laptop
+screen. Foot: which server this admin talks to ("Live server (Render)" or "This
+computer") and Log out. Monkey favicon. When the menu is taller than the window (browser zoom) it
+scrolls with a thin see-through bar in the sidebar's colours, no arrow buttons (owner:
+the grey Windows bar looked out of place). Groups and pages look different (owner, 2026-10-13): each
+group heading is light teal with its own small icon (Overview, Manage content, Add
+content, Readers, Setup); its pages are indented under a thin guide line in softer text;
+the yellow marker sits on that line beside the open page.
+
+**Sleeping server (found in the owner's look-through, 2026-10-13):** the Dashboard stayed
+on "Loading…" for over ten minutes. Cause: the free Render server was asleep, and while it
+sleeps Render answers with its own "Application loading" WEB PAGE instead of our data —
+the admin waited for numbers that never came. Opening `/health` in a browser woke it.
+Fix in `api/client.js` (every page): a web page where data was expected counts as "server
+waking up"; reads are retried every 10 s for up to 2 minutes (each retry also nudges the
+server), anything else fails at once with "The server is waking up — try again in a
+minute." Dashboard: after 8 s a yellow "Waking up the server…" note explains the wait,
+numbers fill in by themselves, each part gives up after 3 minutes with a reason. Checked
+against a stand-in that answers the first requests with such a page. OPEN QUESTION,
+recorded: whether the phone app's own requests wake a sleeping Render (Render may now
+answer apps with the same page); the paid plan removes the question.
+
+**Keep-awake job (owner's idea, 2026-10-13):** cron-job.org (free account, owner's) visits
+`https://explora-backend-qqhu.onrender.com/health` every 10 minutes ("QuickRead keep
+awake"), so the free server never reaches Render's 15-minute sleep. Side effect: the
+in-process scheduler keeps running, so scheduled notifications go out on time. Email alert
+after 3 failures in a row, and on recovery. First two runs (10:10, 10:20) failed "output
+too large" — they caught the server asleep and received Render's loading page, which is
+over cron-job.org's free reply limit; 10:30 onwards 200 OK. Limits: one free service uses
+at most 744 of the 750 monthly hours, so no second free web service on this Render
+account; Render says the free plan is not for production — paid plan before real readers.
+If the alert emails arrive: open `/health` in a browser (wakes it), then check Render.
+
+**Pages:** every page opens with the same header (`components/ui.jsx` PageHeader): title,
+one plain line on what the page is for, main buttons on the right. Manage pages gain an
+"Add <section>" button; upload pages are titled "Add <section>". Login: deep-teal page with
+the monkey; Enter submits; the "can't reach" message mentions the free Render server's
+wake-up. Dashboard rebuilt: "Right now" (phones that get notifications, ads on/off and how
+many running, articles and categories) and a Sections table with Manage / Add per section;
+each part loads on its own so one failed call never blanks the page. Settings shows the
+server address and how to change it. Page logic is unchanged everywhere else.
+
+**Removed (dead code, owner decision 2026-10-10):** `pages/Categories.jsx` (a mock that kept
+its list in the browser only — the real page is Manage Categories), `pages/FullArticle.jsx`
+(read `/api/news/:id`, which never existed), `components/NewsUploadForm.jsx/.css` (used
+nowhere). Their routes `/categories` and `/article/:id` are gone; typed by hand they land on
+the Dashboard. Not removed (recorded): `assets/logo.png` (old "Explora" wordmark, unused);
+`@hello-pangea/dnd` in `package.json` (unused — pre-launch clean-up); the Bulk Upload page's
+"[BulkUpload:UI] Console logs are enabled…" footnote.
+
+**Checked here before delivery** (copy of the admin built and run against a stand-in
+server, Chromium): build passes; every page renders with no console errors; 14 click-through
+checks pass — login with Enter, sidebar fold + remembered after reload, Dashboard → Manage
+Top 10 → Add Top 10 → Add News (known gap 15 stays fixed), edit dialog, 🔔 Notify dialog,
+notification prompts and history "Show more", New ad dialog, Save Order disabled until a
+change, server address in Settings, Log out clears the session; `/categories` and
+`/article/x` land on the Dashboard.
+
 ## 2026-10-12 — Preview build verified; push registration survives a sleeping server (branch `fix/push-register-retry`)
 
 **Preview build test (from `main` d56ee53, Render backend, mobile data) — PASSED:** phone

@@ -2,7 +2,7 @@
 // ONE manager for every segment (replaces six near-identical pages, audit A3/F3).
 // Driven by @explora/shared SEGMENTS + the /api/v1 admin endpoints.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link as RouterLink, useParams } from "react-router-dom";
 import {
   Badge, Box, Button, Checkbox, Flex, Heading, IconButton, Image, Input,
   Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader,
@@ -14,6 +14,7 @@ import { getSegmentMeta, detailOnlyFields } from "@explora/shared";
 import { toLocalInput } from "./dateTimeField";
 import QuickNotify from "./QuickNotify";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 
 const PAGE_SIZE = 10;
 
@@ -96,7 +97,15 @@ export default function ContentManager() {
 
   return (
     <Box>
-      <Heading size="lg" mb={4}>Manage {meta.label}</Heading>
+      <PageHeader
+        title={`Manage ${meta.label}`}
+        description="Search, edit, delete or send a notification about any article in this section."
+        actions={
+          <Button as={RouterLink} to={`/upload/${segment}`} colorScheme="teal">
+            Add {meta.label}
+          </Button>
+        }
+      />
       <QuickNotify
         isOpen={!!notifyItem}
         onClose={() => setNotifyItem(null)}

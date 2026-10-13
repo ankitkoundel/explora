@@ -53,6 +53,7 @@ import {
 } from "@chakra-ui/react";
 import { SEGMENTS } from "@explora/shared";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 import { errMsg } from "./adsShared";
 import { toLocalInput } from "./dateTimeField";
 
@@ -149,9 +150,10 @@ export default function Notifications() {
 
   return (
     <Box>
-      <Heading size="lg" mb={4}>
-        Notifications
-      </Heading>
+      <PageHeader
+        title="Notifications"
+        description="Send a notification to every reader who allowed them, now or at a set time, and see how many opened it."
+      />
 
       {loadError ? (
         <Alert status="error" mb={4}>

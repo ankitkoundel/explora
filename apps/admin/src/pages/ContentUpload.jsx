@@ -16,6 +16,7 @@ import {
 } from "@chakra-ui/react";
 import { getSegmentMeta } from "@explora/shared";
 import client from "../api/client";
+import { PageHeader } from "../components/ui";
 import { toLocalInput } from "./dateTimeField";
 
 export default function ContentUpload() {
@@ -74,7 +75,7 @@ function ContentUploadForm({ segment }) {
 
   return (
     <Box maxW="720px">
-      <Heading size="lg" mb={4}>Upload {meta.label}</Heading>
+      <PageHeader title={`Add ${meta.label}`}   description="Fill in the article and pick an image. Fields marked * are required." />
 
       {meta.fields.map((fld) => (
         <Box key={fld.name} mb={3}>
