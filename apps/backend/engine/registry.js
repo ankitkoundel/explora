@@ -9,6 +9,11 @@
 // FIELD FLAGS
 //   required    — mongoose validation
 //   maxLength   — mongoose maxlength (defaults to 5000 in modelFactory)
+//   strictLength — a value longer than maxLength is REFUSED with a clear
+//                 message on every write path, never silently cut. Without it
+//                 the admin form trims to maxLength (docBuilder) — fine for a
+//                 4000-character answer, wrong for a News card whose summary
+//                 must end where its writer ended it (2026-10-15).
 //   searchable  — included in ?q= search
 //   detailOnly  — EXCLUDED from list responses, returned only by
 //                 GET /api/v1/content/:segment/:id. Use for long bodies: a
@@ -97,12 +102,18 @@ const REGISTRY = {
     modelName: "NewsContent",
     keyPrefix: "news",
     fields: {
-      title: { type: "string", required: true, maxLength: 300, searchable: true , ui: { label: "Title", input: "text" } },
-      summary: { type: "string", required: true, maxLength: 2000, searchable: true , ui: { label: "Summary", input: "textarea" } },
+      // Card limits (owner, 2026-10-15, feature/play-compliance): the title
+      // takes at most 2 lines on the card (70 characters); the summary is
+      // 60–100 words by the editorial rulebook, capped here at 700 characters
+      // (100 ordinary words with a little margin) so the whole summary fits
+      // the card (ItemCard fit-to-card). strictLength: refused, never cut.
+      title: { type: "string", required: true, maxLength: 70, strictLength: true, searchable: true , ui: { label: "Title (max 70 characters)", input: "text" } },
+      summary: { type: "string", required: true, maxLength: 700, strictLength: true, searchable: true , ui: { label: "Summary (max 700 characters, about 100 words)", input: "textarea" } },
       fullArticle: { ...FULL_ARTICLE },
       readMoreUrl: { ...READ_MORE_URL },
-      // News meta line on the card: "3 hours ago · The Hindu" (owner,
-      // 2026-10-07; News only — the other sections are timeless).
+      // News meta line on the card: "15 Oct 2026, 11:07 AM · QuickRead via IIFL"
+      // (owner 2026-10-07, exact date since 2026-10-14; News only — the other
+      // sections are timeless).
       source: {
         type: "string",
         required: false,

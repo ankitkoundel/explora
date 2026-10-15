@@ -202,6 +202,10 @@ export default function SegmentPager({
   // (owner test 2026-10-06: corners hidden, speaker half cut with a fixed 68 px).
   const [viewportH, setViewportH] = useState(0);
   // Flush with the bottom bar (owner, 2026-10-06: no strip between card and bar).
+  // Article cards get the same number (2026-10-14, feature/play-compliance): a
+  // News card fits its whole summary into the part of the card the reader can
+  // see, so it must know how much of it sits under the bars (ItemCard
+  // fit-to-card).
   const adBottomGap = viewportH ? Math.max(0, usableHeight - (viewportH - TOP_SAFE_PAD - WINDOW_TOP_GAP)) : 108;
   // ROUNDED VIEWING WINDOW (owner, 2026-10-07). Cards move inside a window
   // rounded at all four corners — white behind the top corners (under the
@@ -765,10 +769,11 @@ export default function SegmentPager({
                     item={item}
                     segmentKey={segmentKey}
                     style={pageStyle}
+                    bottomGap={adBottomGap}
                   />
                 </ScrollView>
               ) : (
-                <ItemCard key={cardKey} item={item} segmentKey={segmentKey} style={pageStyle} />
+                <ItemCard key={cardKey} item={item} segmentKey={segmentKey} style={pageStyle} bottomGap={adBottomGap} />
               )}
             </View>
           );

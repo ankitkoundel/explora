@@ -190,3 +190,27 @@
   the paging log (long vertical runs with zero stray segment changes; rapid horizontal
   hops all landing), not by an angle-count instrument — REGRESSION watch-item 10 is
   therefore "fixed, re-verify on every pager-view/SDK bump", not closed forever.
+
+## ADR-016 (2026-10-15): News cards fit their whole summary; News text limits are refused, never cut
+- **Decision (owner):** a News card shows its FULL summary on one screen on every phone.
+  The card measures its text and adapts only when needed: shorter picture first, then
+  slightly smaller text (two steps), then — last resort — the summary is cut with "…" and
+  shown in full at the top of the Read More page. Phone text scaling is honoured up to
+  1.3×. The title is at most 2 lines. The upload side backs it up: News title ≤ 70
+  characters, summary ≤ 700 (rulebook: 60–100 words), and over-length text is REFUSED
+  with a clear message (registry flag `strictLength`), never trimmed.
+- **Why:** the summary is the news for most readers; the old 3-line cut hid most of it,
+  and Read More never repeats the summary (2026-08-19 rule), so the rest was lost
+  everywhere. A word limit alone cannot guarantee the fit — the space depends on the
+  phone and the reader's text size — so the card adapts, and the limit keeps the
+  adaptation small. Silent trimming was rejected for News: a summary chopped mid-word is
+  worse than a refused save, which the editor can fix.
+- **Rejected:** a fixed word limit with no fitting (fails on small phones / large text);
+  a scrolling card (fights the vertical card swipe); hiding the image (the image is part
+  of the card design, frozen).
+- **Constraint learned:** a style-less wrapper `View` used only for measuring must carry
+  `collapsable={false}` — Android's renderer otherwise folds it away and it never reports
+  its size (the first build of this fitted nothing).
+- **Scope:** News only. Other sections keep the 3-line cut and trimming until their own
+  content round.
+

@@ -15,13 +15,13 @@ export const SEGMENTS = [
     "fields": [
       {
         "name": "title",
-        "label": "Title",
+        "label": "Title (max 70 characters)",
         "type": "text",
         "required": true
       },
       {
         "name": "summary",
-        "label": "Summary",
+        "label": "Summary (max 700 characters, about 100 words)",
         "type": "textarea",
         "required": true
       },

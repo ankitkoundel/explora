@@ -1,5 +1,60 @@
 # CHANGELOG
 
+## 2026-10-15 — Play compliance + News cards fit their whole summary (branch `feature/play-compliance`)
+
+**Why.** Content planning for News (owner, 2026-10-14) ran into the app in three places,
+so the app freeze got ONE exception, for Google Play's news-app rules and the new News
+format: (1) Play wants a clear published date on every article and the contact details
+and privacy policy reachable inside the app; (2) the card cut every summary at 3 lines
+(`numberOfLines={3}`) and the Read More page never shows the summary, so everything after
+line 3 was invisible anywhere; (3) the admin silently cut over-length text mid-word.
+
+**News card (`ItemCard.js`).**
+- **Full summary, fitted to the phone.** The card measures its own text block and, only
+  when it would not fit in the part of the card the reader can see (above the app's bottom
+  bar and the phone's navigation bar — the `bottomGap` SegmentPager already measured for
+  ads), steps in order: (1) shorter picture, down to a minimum; (2) slightly smaller text,
+  two steps (title 16→15→14, summary 14→13→12); (3) last resort, the summary is cut with
+  "…" and the Read More page shows it in full above the article (`ArticleReader`
+  `showSummary`). Phone text-size settings are respected up to 1.3×. Title at most 2 lines.
+  Other sections are unchanged (3-line cut stays there until their own content round).
+- **Date line:** exact date and time, date first, one line —
+  "15 Oct 2026, 11:07 AM · QuickRead via IIFL" (was "3 hours ago" up to a week). A long
+  source name is what gets cut, never the date.
+- **Read More link** smaller and lighter everywhere (12, semi-bold): tapping anywhere on
+  the text already opens it.
+- **Found in the owner's test and fixed before commit:** the first version never fitted
+  anything — a 160-word summary ran off the bottom of the card, untouched (the 80-word
+  test had passed only because it happened to fit). Cause: the measured wrapper was a
+  style-less `View`, which Android's renderer folds away, so it never reported its size.
+  `collapsable={false}` on that wrapper; retest: picture shorter, text one step smaller,
+  160 words + date line + Read More all inside the card. Step 3 (cut + summary on Read
+  More) has not yet been seen on a device — REGRESSION 26.
+
+**Profile sheet (`TabPager.js`):** new "About QuickRead" — About us, Privacy policy,
+Contact us (open in the browser) and "QuickRead is a product of Ninja Innovations Private
+Limited." Addresses in the new `config/links.js`:
+`https://ninjainnovators.com/quickread/{about,privacy,contact}` — the pages themselves are
+written and published on the company website before the Play submission (owner decision).
+
+**Upload limits, News only (`registry.js`, `docBuilder.js`; owner 2026-10-15):** title
+≤ 70 characters (2 card lines), summary ≤ 700 characters (the rulebook's 60–100 words plus
+margin). New registry field flag `strictLength`: over-length text is REFUSED with the
+count ("summary is longer than 700 characters (it has 6170)") instead of silently cut;
+every other field keeps the old trim. Bulk Upload already refused over-length rows. Admin
+labels say the limits (generated `packages/shared`). Existing News items longer than the
+limits are refused when edited until shortened (all current News items are test content).
+
+**Test note:** the admin talks to whatever `apps/admin/.env` `VITE_API_BASE` names. With
+it on Render, a backend change on a branch is invisible (the first limit test "passed" a
+6170-character summary for that reason). Point it at `http://localhost:5000` to test a
+branch; the sidebar foot shows which ("This computer").
+
+**Verified on the phone (dev build) and in the admin against the local backend:** full
+80-word summary on the card; 160 words fitted by steps 1–2; date line format; small Read
+More; other sections unchanged; About QuickRead links open the browser (pages not yet
+live — expected); 6170-character summary refused, shortened version saved.
+
 ## 2026-10-12 — Admin makeover (branch `feature/admin-ui`)
 
 **Look:** one theme for the whole admin (`src/theme.js`): colours from the app — the

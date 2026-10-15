@@ -36,6 +36,22 @@ Also before Session B: section-swipe stickiness (REGRESSION 16) — step 1 (card
 once) DONE 2026-09-23; step 2 (neighbour sections mounted, tab-bar highlight decoupled)
 DONE 2026-09-24; step 3 (re-measure on the release build) is part of Session B.
 
+**PLAY COMPLIANCE + NEWS CONTENT (owner, 2026-10-14/15, branch `feature/play-compliance`).**
+The app is FROZEN for content planning (owner): content ideas work inside the existing
+fields and card design. One exception, approved by the owner: what Google Play's news
+rules and the News format need — exact date on every News card, full summary on the card
+(fit-to-card), smaller Read More, About / Privacy / Contact links in the profile sheet,
+News upload limits (title 70, summary 700 characters). Built 2026-10-15 (CHANGELOG, ADR-016).
+Still to do before the Play submission:
+  - Write and publish the About, Privacy policy and Contact pages on ninjainnovators.com
+    at the addresses in `apps/mobile/src/config/links.js` (QuickRead is a product of
+    Ninja Innovations Private Limited; contact info@ninjainnovators.com unless changed).
+  - Play Console news-app declaration (same contact URL as in the app).
+  - News must be refreshed at least every 30 days once published (Play rule).
+  - Editorial rulebook (one document, runs in one go with any AI; writer, independent
+    checker and an automatic check; owner approves). Sections planned one per round,
+    News first.
+
 **POST-MERGE QUEUE (from the 2026-08-31 sweep), in suggested order:**
   A. ~~**Diagonal-swipe steal**~~ — DONE 2026-09-08 (ADR-015). Native patch-package
      patch on pager-view's `NestedScrollableHost.kt`: horizontal parent may claim only

@@ -8,6 +8,7 @@ import {
   BackHandler,
   Image,
   Keyboard,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -43,7 +44,8 @@ import PushPrompt from "./PushPrompt";
 import { FeedModeProvider } from "../context/FeedMode";
 import { getBookmarkTotal } from "../utils/bookmarks";
 import { useAppTheme } from "../theme/ThemeProvider"; // <- theme colors
-import { log } from "../utils/logger";
+import { LINKS, PUBLISHER_NAME } from "../config/links";
+import { log, warn } from "../utils/logger";
 
 // screens
 import BelieveScreen from "../screens/BelieveScreen";
@@ -168,7 +170,25 @@ function byUsageThenAdmin(usageMap, adminPositions) {
   };
 }
 
-/* ---------------- Profile overlay (unchanged) ---------------- */
+/* ---------------- Profile overlay ---------------- */
+// "About QuickRead" links (feature/play-compliance, 2026-10-14): Google Play
+// requires a news app's contact details and privacy policy to be reachable from
+// inside the app. The pages live on the publisher's website (config/links.js)
+// and open in the phone's browser.
+const ABOUT_ROWS = [
+  { key: "about", label: "About us", url: LINKS.about },
+  { key: "privacy", label: "Privacy policy", url: LINKS.privacy },
+  { key: "contact", label: "Contact us", url: LINKS.contact },
+];
+async function openAboutLink(row) {
+  try {
+    await Linking.openURL(row.url);
+    log("NAV", "profile → open page", { page: row.key });
+  } catch (e) {
+    warn("NAV", "Could not open page", { page: row.key, error: e?.message });
+  }
+}
+
 const ProfileOverlay = memo(function ProfileOverlay({
   visible,
   onClose,
@@ -269,6 +289,21 @@ const ProfileOverlay = memo(function ProfileOverlay({
               </>
             )}
           </View>
+
+          <Text style={[styles.sectionTitle, { marginTop: 16 }]}>About QuickRead</Text>
+          {ABOUT_ROWS.map((row) => (
+            <Pressable
+              key={row.key}
+              onPress={() => openAboutLink(row)}
+              style={styles.prefRow}
+              accessibilityRole="link"
+              accessibilityLabel={`${row.label}, opens in your browser`}
+            >
+              <Text style={styles.prefLabel}>{row.label}</Text>
+              <Feather name="external-link" size={16} color="#6b7280" />
+            </Pressable>
+          ))}
+          <Text style={styles.publisherNote}>QuickRead is a product of {PUBLISHER_NAME}.</Text>
         </ScrollView>
       </View>
     </View>
@@ -1405,6 +1440,7 @@ const styles = StyleSheet.create({
   },
   prefLabel: { flex: 1, color: "#111" },
   prefHint: { fontSize: 12, color: "#888", marginTop: 4 },
+  publisherNote: { fontSize: 12, color: "#888", marginTop: 12, textAlign: "center" },
 
   emptyWrap: { paddingVertical: 20, alignItems: "center" },
   emptyTitle: { fontWeight: "700", color: "#111", marginBottom: 6 },

@@ -21,6 +21,13 @@
 // SHOW_SUMMARY is the local mirror of that registry flag. It stays hardcoded
 // until a segment actually needs `true`; at that point the value comes from
 // /api/v1/segments instead of this constant.
+//
+// EXCEPTION, per article (`showSummary` prop, 2026-10-14, feature/play-
+// compliance): a News card fits its whole summary on the card (ItemCard
+// fit-to-card). On a very small phone with very large text it may still have
+// to cut the summary with "…"; that card passes showSummary, and this page
+// then shows the full summary as the standfirst, so the reader never loses
+// the end of it. Such a card opens this page even without a full article.
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import React, { useCallback, useEffect, useState } from "react";
@@ -51,7 +58,7 @@ function pickSummary(item) {
   return item?.summary || item?.answer || item?.fact || "";
 }
 
-export default function ArticleReader({ visible, segmentKey, item, onClose }) {
+export default function ArticleReader({ visible, segmentKey, item, showSummary = false, onClose }) {
   const { colors, isDark } = useAppTheme();
   const id = item?.id || item?._id || null;
 
@@ -61,8 +68,9 @@ export default function ArticleReader({ visible, segmentKey, item, onClose }) {
 
   useEffect(() => {
     if (!visible || !id) return;
-    // Only fetch when there is a body to fetch. An item with just a
-    // readMoreUrl never opens this overlay, so this is a safety net.
+    // Only fetch when there is a body to fetch. A News card whose summary was
+    // cut (showSummary) opens this page without one: it shows the title, the
+    // full summary and, if there is one, the "Open full story" link.
     if (!item?.hasFullArticle) {
       setFull(item);
       return;
@@ -163,7 +171,7 @@ export default function ArticleReader({ visible, segmentKey, item, onClose }) {
             <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
           )}
 
-          {SHOW_SUMMARY && !!summary && (
+          {(SHOW_SUMMARY || showSummary) && !!summary && (
             <View style={styles.standfirstWrap}>
               <Text style={[styles.standfirst, { color: colors.mutedText }]}>
                 {summary}

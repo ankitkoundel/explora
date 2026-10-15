@@ -75,7 +75,16 @@ function pickBody(cfg, body, { partial = false } = {}) {
       else out[name] = iso;
       continue;
     }
-    out[name] = String(v).trim().slice(0, def.maxLength || 5000);
+    const text = String(v).trim();
+    // strictLength fields (News title and summary, 2026-10-15) are refused
+    // when too long, with the count in the message, instead of being cut
+    // mid-word: a chopped news summary is worse than a rejected save. Other
+    // fields keep the old behaviour (trimmed to maxLength).
+    if (def.strictLength && def.maxLength && text.length > def.maxLength) {
+      errors.push(`${name} is longer than ${def.maxLength} characters (it has ${text.length})`);
+      continue;
+    }
+    out[name] = text.slice(0, def.maxLength || 5000);
   }
   const cat = body.category;
   if (cat !== undefined) out.category = String(cat).trim();

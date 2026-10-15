@@ -407,10 +407,27 @@ built halfway and never connected end to end. None was caused by 2D.
     over the white header in phone light AND dark mode. Profile: the last section on
     cannot be switched off.
 
+26. **News card fits its whole summary; Play links; News limits (2026-10-15,
+    feature/play-compliance, ADR-016).** With `npm run dev:debug` and the admin's
+    `VITE_API_BASE` on the backend being tested (sidebar foot says which). Checks:
+    (a) an 80-word News summary shows in full, no "…"; title ≤ 2 lines; date line
+    "15 Oct 2026, 11:07 AM · <source>" on one line, date first; (b) a ~160-word summary
+    (only possible on data saved before the limit) → shorter picture and one text step
+    smaller, everything inside the card above the bottom bar; (c) phone font size at
+    the largest: summary complete, or cut with "…" and shown in full at the top of Read
+    More — NOT YET SEEN ON A DEVICE, verify on the release build; (d) Tell Me Why and
+    the other sections unchanged apart from the smaller Read More; (e) Profile → About
+    QuickRead: About us, Privacy policy, Contact us open the browser, plus the "product
+    of Ninja Innovations Private Limited" line; (f) admin News: a summary over 700
+    characters → "summary is longer than 700 characters (it has N)", nothing saved; a
+    title over 70 → same for title; within limits → saved; other sections still accept
+    their long text; (g) Bulk Upload News row with a 71-character title fails that row.
+
 22. **News source and time (2026-10-07).** Admin → News → upload or edit: "Source" and
     "Published at" (date-time picker) appear only on News. A News card shows
-    "<time> · <source>" under the summary: an item with neither shows the upload time
-    alone ("N hours ago" / date after a week); a Published at in the past shows that
+    "<time> · <source>" under the summary (SINCE 2026-10-15 the time is always the exact
+    date and time, e.g. "15 Oct 2026, 11:07 AM" — REGRESSION 26): an item with neither
+    shows the upload time; a Published at in the past shows that
     time; editing and saving without touching the picker keeps the same time. Other
     sections show no such line. Bulk CSV on News with `source` and
     `publishedAt` (`2026-10-07 14:30`) imports both; `publishedAt` = `tomorrow` fails

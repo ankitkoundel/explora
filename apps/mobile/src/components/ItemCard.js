@@ -5,6 +5,7 @@ import { Image } from "expo-image";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  PixelRatio,
   Pressable,
   Share,
   StyleSheet,
@@ -57,26 +58,53 @@ function sanitizeArray(arr = [], segmentKey = "top10") {
   return out.length ? out : [FALLBACK_IMG];
 }
 
-// News meta line (owner, 2026-10-07; News only): "3 hours ago · The Hindu".
-// Relative for the first 7 days, then the date ("7 Oct 2026"). The time is
-// publishedAt when the admin set one, otherwise the upload time.
+// News meta line (News only): "14 Oct 2026, 2:30 PM · QuickRead via Reuters".
+// Owner decision 2026-10-14 (feature/play-compliance), replacing the relative
+// "3 hours ago" of 2026-10-07: Google Play asks news apps to show a clear date
+// for when each article was published, so the card always shows the exact
+// date and time, in the phone's own time zone. The date comes FIRST: the line
+// is one line only, and if a long source name does not fit, the end of the
+// source is what gets cut ("…"), never the date. The time is publishedAt when
+// the admin set one, otherwise the upload time.
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function newsWhen(iso, now = Date.now()) {
+function newsStamp(iso) {
   const t = new Date(iso).getTime();
   if (!iso || Number.isNaN(t)) return "";
-  const min = Math.floor((now - t) / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min ago`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
-  const d = Math.floor(h / 24);
-  if (d === 1) return "yesterday";
-  if (d < 7) return `${d} days ago`;
-  const date = new Date(t);
-  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+  const d = new Date(t);
+  const h24 = d.getHours();
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${h12}:${mm} ${h24 < 12 ? "AM" : "PM"}`;
 }
 
-function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
+// FIT-TO-CARD (News only, owner decision 2026-10-14). The FULL summary shows on
+// the card — no 3-line cut — on every phone, at every text size the reader has
+// chosen. The card measures its text and, only when it would not fit in the
+// part of the card the reader can actually see, adjusts in this order:
+//   1. the picture gets shorter, down to a minimum height;
+//   2. the text steps down a little (title 16→15→14, summary 14→13→12);
+//   3. last resort (very small phone with very large text): the summary is cut
+//      with "…" and shown in full at the top of the Read More page instead, so
+//      nothing is ever lost.
+// The phone's "large text" setting is respected up to 1.3× (MAX_FONT_SCALE).
+// Content limits that make step 3 rare: title ≤ 70 characters (2 lines),
+// summary 60–80 words (the editorial rulebook).
+const FIT_LEVELS = [
+  { title: 16, titleLine: 21, sub: 14, subLine: 20 },
+  { title: 15, titleLine: 20, sub: 13, subLine: 19 },
+  { title: 14, titleLine: 19, sub: 12, subLine: 17 },
+];
+const MAX_FONT_SCALE = 1.3;
+// Space the capsule row takes between picture and text (CAPSULE_HEIGHT with
+// its -14 / +8 margins below).
+const CAPSULE_BLOCK = CAPSULE_HEIGHT - 14 + 8;
+// Kept free at the bottom of the visible card: the category filter pill floats
+// there (TabPager filterDock) and must never cover the date line.
+const FIT_BOTTOM_RESERVE = 34;
+const FIT_MIN_HERO = 110;
+const FIT_MIN_HERO_SHARE = 0.2;
+
+function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3, bottomGap = 0 }) {
   const { colors } = useAppTheme();
   const { width, height } = useWindowDimensions();
   const EXTRA = Constants?.expoConfig?.extra || Constants?.manifest?.extra || {};
@@ -103,19 +131,94 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
 
   const onBookmark = async () => setBooked(await toggleBookmark(segmentKey, id, item));
 
+  // ---- Fit-to-card (News only; see FIT_LEVELS above) ----------------------
+  // pageH is the height the card is laid out at; bottomGap is how much of it
+  // sits hidden under the app's bottom bar and the phone's navigation bar
+  // (measured by SegmentPager, the same number the ad card uses). What is left
+  // is what the reader sees.
+  const fitOn = segmentKey === "news";
+  const pageH = style?.height ?? height;
+  const heroDefault = Math.max(180, Math.round(pageH * heroSplit));
+  const visibleH = Math.max(0, pageH - (bottomGap || 0));
+  const minHero = Math.min(heroDefault, Math.max(FIT_MIN_HERO, Math.round(visibleH * FIT_MIN_HERO_SHARE)));
+  const [fit, setFit] = useState({ level: 0, hero: heroDefault, overflow: false, subLines: 0 });
+  const fitRef = useRef({ level: 0, textH: 0, subH: 0, locked: false });
+
+  // Decide the picture height (and, if needed, a smaller text step) from the
+  // measured height of the text block at the current step. The text block is
+  // measured on its own, so changing the picture never changes the measurement
+  // — no loop. A step change re-measures once; the last-resort cut is locked so
+  // the shorter text it produces cannot undo it.
+  const decideFit = (textH, subH, level) => {
+    const space = visibleH - CAPSULE_BLOCK - FIT_BOTTOM_RESERVE;
+    const heroRoom = space - textH;
+    if (heroRoom >= minHero) {
+      setFit({ level, hero: Math.min(heroDefault, heroRoom), overflow: false, subLines: 0 });
+      return;
+    }
+    if (level < FIT_LEVELS.length - 1) {
+      fitRef.current.level = level + 1;
+      setFit((f) => ({ ...f, level: level + 1 }));
+      return;
+    }
+    const otherH = Math.max(0, textH - subH);
+    const subRoom = space - minHero - otherH;
+    // Line height grows with the phone's text size, which is capped at 1.3×.
+    const lineH = FIT_LEVELS[level].subLine * Math.min(MAX_FONT_SCALE, PixelRatio.getFontScale() || 1);
+    const subLines = Math.max(1, Math.floor(subRoom / lineH));
+    fitRef.current.locked = true;
+    setFit({ level, hero: minHero, overflow: true, subLines });
+    log("ItemCard", "Summary longer than the card on this phone — full text on Read More", { id, subLines });
+  };
+
+  const onTextLayout = (e) => {
+    if (!fitOn) return;
+    const textH = e.nativeEvent.layout.height;
+    const r = fitRef.current;
+    r.textH = textH;
+    if (r.locked) return;
+    decideFit(textH, r.subH, r.level);
+  };
+  const onSubLayout = (e) => {
+    if (!fitOn) return;
+    fitRef.current.subH = e.nativeEvent.layout.height;
+  };
+
+  // A different article, or a different visible height (the bottom-bar
+  // measurement arrives after the first draw): start again from the full-size
+  // text. If the step does not change, decide again from the last measurement.
+  useEffect(() => {
+    if (!fitOn) return;
+    const r = fitRef.current;
+    r.locked = false;
+    if (r.level !== 0) {
+      r.level = 0;
+      setFit({ level: 0, hero: heroDefault, overflow: false, subLines: 0 });
+    } else if (r.textH > 0) {
+      decideFit(r.textH, r.subH, 0);
+    }
+    // decideFit reads the values listed here; it is recreated every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitOn, id, visibleH, width, heroDefault]);
+
+  const fitLevel = FIT_LEVELS[fitOn ? fit.level : 0];
+  const overflow = fitOn && fit.overflow;
+
   // READ MORE.
   // hasFullArticle is a flag the list DOES carry (the body itself is
   // detailOnly, so the feed never ships it). readMoreUrl is a plain field.
   // In-app body wins; a link-only item opens the browser directly rather than
-  // showing an overlay with nothing in it.
+  // showing an overlay with nothing in it. A News card whose summary had to be
+  // cut (fit step 3) always opens the Read More page, which then shows the
+  // full summary first.
   const hasBody = !!item?.hasFullArticle;
   const readMoreUrl = item?.readMoreUrl || "";
-  const canReadMore = hasBody || !!readMoreUrl;
+  const canReadMore = hasBody || !!readMoreUrl || overflow;
   const [readerOpen, setReaderOpen] = useState(false);
 
   const onReadMore = async () => {
-    if (hasBody) {
-      log("ItemCard", "Read More opened", { segmentKey, id });
+    if (hasBody || overflow) {
+      log("ItemCard", "Read More opened", { segmentKey, id, summaryOnPage: overflow });
       setReaderOpen(true);
       return;
     }
@@ -239,9 +342,10 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
     ]).start();
   };
 
-  // 40/60 split (you currently pass 0.3; keep as is unless you change the prop)
-  const pageH = style?.height ?? height;
-  const heroHeight = Math.max(180, Math.round(pageH * heroSplit));
+  // 40/60 split (you currently pass 0.3; keep as is unless you change the prop).
+  // pageH and heroDefault are worked out above (fit-to-card); a News card may
+  // use a shorter picture so its whole summary fits.
+  const heroHeight = fitOn ? fit.hero : heroDefault;
 
   return (
     <View style={[styles.card, style, { backgroundColor: colors.surface }]}>
@@ -418,44 +522,85 @@ function ItemCardImpl({ item, segmentKey, style, heroSplit = 0.3 }) {
         accessibilityRole={canReadMore ? "button" : undefined}
         accessibilityLabel={canReadMore ? (hasBody ? "Read the full article" : "Open the full story") : undefined}
       >
-        <Text style={[styles.title, { color: colors.text }]}>{titleTxt}</Text>
-        {!!subTxt && (
-          <Text style={[styles.subtitle, { color: colors.mutedText }]} numberOfLines={3}>
-            {subTxt}
-          </Text>
-        )}
-
-        {segmentKey === "news" && (
-          <Text style={[styles.newsMeta, { color: colors.mutedText }]} numberOfLines={1}>
-            {[newsWhen(item?.publishedAt || item?.createdAt), item?.source].filter(Boolean).join(" · ")}
-          </Text>
-        )}
-
-        {canReadMore && (
-          <Pressable
-            onPress={onReadMore}
-            hitSlop={8}
-            style={styles.readMoreRow}
-            accessibilityRole="button"
-            accessibilityLabel={hasBody ? "Read the full article" : "Open the full story"}
-          >
-            <Text style={[styles.readMoreTxt, { color: colors.primary }]}>
-              {hasBody ? "Read More" : "Open full story"}
+        {/* Measured as one block (fit-to-card): its natural height, not the
+            space it is given. collapsable={false}: Android's renderer may
+            otherwise fold this style-less wrapper away, and a folded view
+            reports no layout — the card then never fits itself (owner test
+            2026-10-15: a 160-word summary ran off the card, untouched). */}
+        <View onLayout={onTextLayout} collapsable={false}>
+          {fitOn ? (
+            <Text
+              style={[
+                styles.title,
+                { color: colors.text, fontSize: fitLevel.title, lineHeight: fitLevel.titleLine },
+              ]}
+              numberOfLines={2}
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+            >
+              {titleTxt}
             </Text>
-            <MaterialCommunityIcons
-              name={hasBody ? "chevron-right" : "open-in-new"}
-              size={hasBody ? 18 : 14}
-              color={colors.primary}
-            />
-          </Pressable>
-        )}
+          ) : (
+            <Text style={[styles.title, { color: colors.text }]}>{titleTxt}</Text>
+          )}
+          {!!subTxt &&
+            (fitOn ? (
+              <Text
+                onLayout={onSubLayout}
+                style={[
+                  styles.subtitle,
+                  { color: colors.mutedText, fontSize: fitLevel.sub, lineHeight: fitLevel.subLine },
+                ]}
+                numberOfLines={overflow ? fit.subLines : undefined}
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+              >
+                {subTxt}
+              </Text>
+            ) : (
+              <Text style={[styles.subtitle, { color: colors.mutedText }]} numberOfLines={3}>
+                {subTxt}
+              </Text>
+            ))}
+
+          {fitOn && (
+            <Text
+              style={[styles.newsMeta, { color: colors.mutedText }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+            >
+              {[newsStamp(item?.publishedAt || item?.createdAt), item?.source].filter(Boolean).join(" · ")}
+            </Text>
+          )}
+
+          {canReadMore && (
+            <Pressable
+              onPress={onReadMore}
+              hitSlop={8}
+              style={styles.readMoreRow}
+              accessibilityRole="button"
+              accessibilityLabel={hasBody || overflow ? "Read the full article" : "Open the full story"}
+            >
+              <Text
+                style={[styles.readMoreTxt, { color: colors.primary }]}
+                maxFontSizeMultiplier={fitOn ? MAX_FONT_SCALE : undefined}
+              >
+                {hasBody || overflow ? "Read More" : "Open full story"}
+              </Text>
+              <MaterialCommunityIcons
+                name={hasBody || overflow ? "chevron-right" : "open-in-new"}
+                size={hasBody || overflow ? 14 : 12}
+                color={colors.primary}
+              />
+            </Pressable>
+          )}
+        </View>
       </Pressable>
 
-      {hasBody && (
+      {(hasBody || overflow) && (
         <ArticleReader
           visible={readerOpen}
           segmentKey={segmentKey}
           item={item}
+          showSummary={overflow}
           onClose={() => setReaderOpen(false)}
         />
       )}
@@ -559,15 +704,17 @@ const styles = StyleSheet.create({
   newsMeta: { fontSize: 12, marginTop: 6, opacity: 0.85 },
 
   // Text link rather than a fifth capsule icon: the capsule width is fixed for
-  // four slots, and "Read More" needs to say what it is.
+  // four slots, and "Read More" needs to say what it is. Small and light
+  // (owner, 2026-10-14): tapping anywhere in the text area already opens the
+  // same page, so this is only a quiet hint.
   readMoreRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
-    marginTop: 8,
+    marginTop: 6,
     alignSelf: "flex-start",
   },
-  readMoreTxt: { fontSize: 14, fontWeight: "700" },
+  readMoreTxt: { fontSize: 12, fontWeight: "600" },
 });
 
 export default React.memo(ItemCardImpl, (a, b) => {
@@ -575,6 +722,9 @@ export default React.memo(ItemCardImpl, (a, b) => {
   const gb = b.item?._id || b.item?.id || b.item?.slug;
   if (ga !== gb) return false;
   if (a.segmentKey !== b.segmentKey) return false;
+  // The hidden-under-the-bar height arrives after the first draw; a News card
+  // must re-fit when it does.
+  if ((a.bottomGap ?? 0) !== (b.bottomGap ?? 0)) return false;
   const ph = a.style?.height ?? 0,
     nh = b.style?.height ?? 0;
   return ph === nh;
