@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-10-16 — QuickRead web pages live; editorial rulebook in the repo
+
+- **About, Privacy Policy and Contact pages are live** on the company website:
+  https://ninjainnovators.com/quickread/about, /privacy, /contact — the addresses the app
+  already opens from Profile → About QuickRead (no app change). Written from what the app
+  really does (no accounts; bookmarks, likes, seen cards, section usage and settings stay
+  on the phone; servers see normal requests incl. IP; notification token only when
+  notifications are on; ad views/taps as totals with no identifier; providers Render,
+  MongoDB Atlas, AWS S3, Expo + Firebase Cloud Messaging). Meets Google Play's rules: plain
+  public pages, no login or bot challenge, titled "Privacy Policy", naming QuickRead and
+  Ninja Innovations Private Limited. Checked from outside and from the app on the phone.
+  Published through the website project, not this repo.
+- **Editorial rulebook** added at `docs/editorial/QuickRead-Editorial-Rulebook.md`
+  (the one-document process any AI runs for News, with the 12 categories), so its changes
+  are tracked with the code. A working copy also lives in the Claude project.
+
 ## 2026-10-16 — Categories: 12 for every section, whole pictures, edit + reorder; launch opens straight on the reader's section (branch `feature/category-tiles`)
 
 **Categories (owner, 2026-10-15/16; ADR-017).** One list of 12 single-word categories for

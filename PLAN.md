@@ -43,9 +43,14 @@ rules and the News format need — exact date on every News card, full summary o
 (fit-to-card), smaller Read More, About / Privacy / Contact links in the profile sheet,
 News upload limits (title 70, summary 700 characters). Built 2026-10-15 (CHANGELOG, ADR-016).
 Still to do before the Play submission:
-  - Write and publish the About, Privacy policy and Contact pages on ninjainnovators.com
-    at the addresses in `apps/mobile/src/config/links.js` (QuickRead is a product of
-    Ninja Innovations Private Limited; contact info@ninjainnovators.com unless changed).
+  - ~~Write and publish the About, Privacy policy and Contact pages~~ — DONE 2026-10-16:
+    live at https://ninjainnovators.com/quickread/{about,privacy,contact} (the addresses in
+    `apps/mobile/src/config/links.js`), opened from the app's About QuickRead links on the
+    phone. QuickRead stays "a product of Ninja Innovations Private Limited" (owner
+    decision, after weighing an unbranded GitHub-hosted option). Contact
+    info@ninjainnovators.com; the Gurugram address is shown on Privacy and Contact. Keep
+    the Privacy Policy in step with the app: any change to what the app collects or
+    sends updates that page in the same round.
   - Play Console news-app declaration (same contact URL as in the app).
   - News must be refreshed at least every 30 days once published (Play rule).
   - Editorial rulebook (one document, runs in one go with any AI; writer, independent
