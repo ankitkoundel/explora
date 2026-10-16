@@ -214,3 +214,43 @@
 - **Scope:** News only. Other sections keep the 3-line cut and trimming until their own
   content round.
 
+## ADR-017 (2026-10-16): one category list for every section; categories are edited by name, ordered by the admin
+- **Decision (owner):** 12 single-word categories shared by ALL sections (Entertainment,
+  Sports, Politics, Technology, Business, Health, Science, Travel, Food, History, Nature,
+  Culture), in an order the admin sets by drag and "Save order". Category pictures are
+  transparent illustrations, kept whole. Categories can be renamed and given a new
+  picture without deleting them.
+- **Why:** readers filter by topic, not by section, so one list serves every section
+  (e.g. Top 10 Health). The order on the phone was never controlled (database order);
+  the first four tiles are the only ones seen without scrolling, so the admin must
+  decide them. Cropping to a 16:9 strip cut illustrations in half.
+- **Rename moves the articles:** articles store the category's NAME (registry, since
+  2026-08-13), not its id. A rename therefore updates every article with the old name,
+  in all sections, in the same request. Switching articles to category ids was rejected
+  for now: it touches every section's data, the bulk importer and the feed filter, for a
+  rename that is rare.
+- **Order lives in one function** (`Category.ordered()`), used by the admin and the
+  phone, so the two can never disagree. Colour on the phone follows the position, so a
+  reorder also changes colours — accepted.
+- **Rejected:** per-section category lists (owner: categories are for all sections);
+  ordering by name or by creation (no control over the first screen).
+
+## ADR-018 (2026-10-16): launch creates the pager on the reader's section; the reader's section is built first
+- **Decision (owner):** the swipe pager is created only once the app knows the reader's
+  last section, already on that page. At launch the reader's section is built and shown
+  first; its neighbours start building on the very next frame.
+- **Why:** drawing the pager early showed Categories and then a slide on every launch,
+  and the launch logs showed the "move to page N" command could be dropped when it
+  arrived before the pages (wrong section opened). Creating the pager on the right page
+  removes the command entirely. Building one section first cuts the white time at
+  launch by roughly a third to a half on the test build.
+- **Trade-off accepted:** for under a second after launch (test build; shorter on a
+  release build) a swipe may meet a neighbour that is still being built — the
+  REGRESSION 16 "sticky swipe", for that instant only. Owner's stress test: never seen.
+  Revert with `LAUNCH_ONE_SECTION_FIRST = false` (all three built before the first
+  screen, as from 2026-09-23).
+- **Working rule recorded with it (owner):** a fix must not undo or weaken something
+  built deliberately earlier; when it touches a past decision, name it and ask first.
+  (A version that delayed neighbour building by 300 ms was withdrawn for this reason.)
+- **Measured, not assumed:** `[BOOT]` timing lines (development builds only). The real
+  launch time must be measured on a release build before further tuning.

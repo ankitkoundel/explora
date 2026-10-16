@@ -1,5 +1,69 @@
 # CHANGELOG
 
+## 2026-10-16 — Categories: 12 for every section, whole pictures, edit + reorder; launch opens straight on the reader's section (branch `feature/category-tiles`)
+
+**Categories (owner, 2026-10-15/16; ADR-017).** One list of 12 single-word categories for
+ALL sections, in this order (by general reader interest, owner-approved; reorder later from
+real usage): Entertainment · Sports · Politics · Technology · Business · Health · Science ·
+Travel · Food · History · Nature · Culture. Loaded through the admin; the test categories
+(Art) removed.
+- **Pictures kept whole** (`utils/processImage.js`, kind `category`): the server used to
+  crop every category picture to a 480×270 strip ("cover"); it now keeps the whole
+  picture and its transparency, at most 512 px on the long side, WebP. Pictures uploaded
+  before this keep their old crop until replaced.
+- **Phone tiles** (`TabPager.js`, Categories page): whole picture ("contain"), no grey box
+  behind it. Selected tile: soft pastel of the category's own colour + thin border in that
+  colour + bold label in that colour (replaces the 3 px blue box); All and Saved use a
+  neutral grey. 12 filter colours (was 8); All and Saved no longer take a colour slot, so
+  the 12 categories get 12 different colours, by position.
+- **Edit** (admin + `PUT /api/category/:id`): rename, replace the picture, or both. A
+  rename also renames the category on every article in all six sections — articles store
+  the category NAME, so renaming only the category would have dropped them out of its
+  filter. The admin message says how many articles moved. The replaced picture is deleted
+  from S3. Category editing never existed before (checked in git history: no update route
+  since the 2026-07-06 baseline).
+- **Reorder** (admin drag + "Save order", `POST /api/category/reorder`): new `position`
+  on `models/Category.js`; `Category.ordered()` is the one place the order is decided,
+  used by the admin list AND `/api/v1/categories`. Categories saved before have no
+  position; they get one from their creation order on the first read. New categories go
+  to the end. The phone's colour follows the place in the list. Before this, the admin
+  sorted by a `createdAt` field categories never had (random order) and the phone used
+  the database's natural order.
+- **Names are unique ignoring capitals** ("science" = "Science"), on add and rename (409).
+- Admin list shows category pictures whole ("contain") like the phone.
+
+**Launch (owner, 2026-10-16; ADR-018).** Owner report: every launch showed the Categories
+page first, then slid across to the last section — ugly — and sometimes opened on the
+wrong section. Measured with new launch timing lines before changing anything else.
+- **Cause.** The swipe pager was drawn before the section list had loaded, when
+  Categories was its only page, so it sat on Categories; when the list arrived the app
+  told it to move. The logs showed that command sometimes reached the pager before its
+  new pages did and was dropped (e.g. Top 10 saved → page 4 decided → never arrived).
+- **Fix.** The pager is not drawn until the app knows the reader's section; it is then
+  created already on that page (`initialPage`), pages present. No move command, nothing
+  to lose. A plain white page shows meanwhile. (An interim "white cover + jump" version
+  was built and rejected after the logs showed the lost jump.)
+- **One section first, neighbours on the next frame** (owner decision, trade-off
+  accepted): the reader's section is built and shown first; the sections either side
+  (the 2026-09-23 neighbour mounting, REGRESSION 16) start building on the very next
+  frame. Same work, reordered. Switch: `LAUNCH_ONE_SECTION_FIRST` in `TabPager.js`.
+  An earlier attempt that delayed the neighbours by 300 ms was withdrawn — it weakened
+  the September decision without asking (owner: fixes must not undo earlier decisions).
+- **Launch work trimmed, same results:** the saved settings are read in two batches
+  (`multiGet`) instead of ~15 reads one after another; everything the first screen needs
+  is applied in one render (before, the FIRST section was always built at launch even
+  when the reader's last section was another one); ads and notifications start right
+  after the first screen is decided. Data preloading (boot warm-up) unchanged.
+- **Launch timing lines** (`[BOOT] +ms step (ms)` in the Metro window, development builds
+  only, never in the Play build). Measured on the owner's phone, test build, 5 launches:
+  app code start ~0.6–0.7 s (test build loading itself) · saved settings ~0.06–0.08 s ·
+  drawing the reader's section ~1.0–1.2 s (was ~1.6–1.9 s with three sections first) ·
+  neighbours ready 0.6–1.3 s after the first frame. Every launch decided the right
+  section; owner confirmed on screen; stress test (swipe the instant the section appears)
+  never met a blank or half-built page.
+- Still to check before merge: opening the app by tapping a notification (REGRESSION
+  28 d); the real launch time on a release build.
+
 ## 2026-10-15 — Play compliance + News cards fit their whole summary (branch `feature/play-compliance`)
 
 **Why.** Content planning for News (owner, 2026-10-14) ran into the app in three places,

@@ -52,6 +52,16 @@ Still to do before the Play submission:
     checker and an automatic check; owner approves). Sections planned one per round,
     News first.
 
+**CATEGORIES + LAUNCH (owner, 2026-10-15/16, branch `feature/category-tiles`).** Second
+approved app exception: 12 categories for all sections with whole pictures, admin edit +
+reorder, pastel selected tile (ADR-017); launch opens straight on the reader's section,
+reader's section built first (ADR-018). Built 2026-10-16. Still to do:
+  - Check a notification tap with the new launch (REGRESSION 28 d) before merging.
+  - Measure the launch on a release build (`[BOOT]` lines are development-only; use the
+    perf recorder or a stopwatch) before any further launch tuning.
+  - Update the editorial rulebook's category list to the 12 (project doc).
+  - Later: reorder categories from real filter usage.
+
 **POST-MERGE QUEUE (from the 2026-08-31 sweep), in suggested order:**
   A. ~~**Diagonal-swipe steal**~~ — DONE 2026-09-08 (ADR-015). Native patch-package
      patch on pager-view's `NestedScrollableHost.kt`: horizontal parent may claim only

@@ -28,10 +28,13 @@ publicRouter.get("/segments", ctrl.cachePublic(60, 120), async (_req, res) => {
   return ctrl.ok(res, data);
 });
 
-// Ordered categories — same data as legacy /api/category/all, v1 envelope.
+// Ordered categories — same data and SAME ORDER as legacy /api/category/all,
+// v1 envelope. Order comes from Category.ordered() (models/Category.js), set by
+// the admin's drag-and-save since 2026-10-16; before that it was simply the
+// database's natural order.
 publicRouter.get("/categories", ctrl.cachePublic(60, 120), async (_req, res) => {
   const Category = mongoose.model("Category");
-  const rows = await Category.find({}).lean();
+  const rows = await Category.ordered();
   const data = rows.map((c, i) => ({
     id: String(c._id),
     name: c.title,

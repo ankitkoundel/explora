@@ -40,7 +40,8 @@ that no longer exists.
       and the browser console shows no red "uncontrolled input" warning
       (known gap 15, fixed 2026-09-21)
 - [ ] Delete that item; it disappears from both admin and phone
-- [ ] Category Manager — list loads; add and delete a test category
+- [ ] Category Manager — list loads; add and delete a test category; edit (rename and
+      new picture) and drag-reorder + Save order work — REGRESSION 27
 - [ ] Segment Manager — list loads; reorder works (press Save Order — the pale
       button means saved); enable/disable toggle works. VERIFY REORDER via
       `http://localhost:5000/api/v1/segments` (positions in the JSON), NOT the
@@ -422,6 +423,29 @@ built halfway and never connected end to end. None was caused by 2D.
     characters → "summary is longer than 700 characters (it has N)", nothing saved; a
     title over 70 → same for title; within limits → saved; other sections still accept
     their long text; (g) Bulk Upload News row with a 71-character title fails that row.
+
+27. **Categories (2026-10-16, feature/category-tiles, ADR-017).** Admin on the backend
+    being tested (sidebar foot). (a) Add a category with a transparent PNG: admin and
+    phone show the WHOLE picture, no crop, no grey box; it appears LAST in both.
+    (b) Same name with other capitals ("politics") → refused, "already exists".
+    (c) Edit → new picture only → old picture replaced on the phone within ~2 minutes
+    (close and reopen the app). (d) Edit → rename a category that has articles →
+    message "N articles moved"; the phone's filter with the new name shows them.
+    (e) Drag a row, "Save order" turns pale; phone order matches the admin's numbers
+    1–12; colours follow the new places. (f) Tap a tile: soft pastel of its colour,
+    thin border, bold coloured name; All and Saved: grey. 12 categories, 12 different
+    colours. (g) Delete a category → its articles appear under All.
+
+28. **Launch opens on the reader's section (2026-10-16, ADR-018).** Close the app fully
+    each time. (a) From News, Top 10, another section and with a category filter on:
+    the app opens straight on that section (and filter) — never Categories first, never
+    a slide; a short plain white page before it is expected. (b) Swipe the instant the
+    section appears: no blank or half-built neighbour that bothers. (c) Metro window
+    (development build): `[BOOT]` lines, ending `FIRST FRAME` then `NEIGHBOURS READY`;
+    "last section/filter read" names the right section. (d) App closed, tap a
+    notification for an article in a DIFFERENT section: lands on that card, no
+    Categories, no slide (REGRESSION 23 landing) — NOT YET CHECKED with this change.
+    (e) First-ever launch (app data cleared): "Connecting…" then the first section.
 
 22. **News source and time (2026-10-07).** Admin → News → upload or edit: "Source" and
     "Published at" (date-time picker) appear only on News. A News card shows

@@ -77,7 +77,9 @@ const FILTER_PILL_H = FILTER_TXT_LINE + 4; // 19
 const SAVED_COLOR = "#111827";
 
 // Bright, playful palette for the active-filter pill. Every colour here is
-// dark enough for white text — check contrast before adding more.
+// dark enough for white text — check contrast before adding more. Twelve
+// colours since 2026-10-15 (owner's list has 12 categories), so no two
+// categories share a pill colour.
 const FILTER_COLORS = [
   "#E4572E", // vermilion
   "#17BEBB", // teal
@@ -87,13 +89,17 @@ const FILTER_COLORS = [
   "#D62246", // crimson
   "#D97706", // amber
   "#5B5F97", // indigo
+  "#BE185D", // rose
+  "#4D7C0F", // olive
+  "#92400E", // brown
+  "#0E7490", // deep cyan
 ];
 
 /**
  * Colour for a category, by its POSITION in the admin-ordered category list.
  * Position beats hashing here: hashing names into 8 buckets collided badly in
  * practice (Science, Technology and History all landed on one colour), whereas
- * position guarantees distinct colours while there are 8 or fewer categories
+ * position guarantees distinct colours while there are 12 or fewer categories
  * and degrades gracefully by wrapping after that.
  * Falls back to a name hash if the list has not loaded yet, so the pill is
  * never colourless. Derived, never stored — nothing to migrate, and a category
@@ -101,7 +107,9 @@ const FILTER_COLORS = [
  */
 function colorForCategory(name, categories) {
   const key = String(name || "");
-  const list = (categories || []).filter((c) => !c.isAll);
+  // All and Saved are controls, not categories: they take no colour slot, so
+  // the 12 real categories get the 12 colours one-to-one (2026-10-16).
+  const list = (categories || []).filter((c) => !c.isAll && !c.isSaved);
   const idx = list.findIndex((c) => (c.key ?? c.id) === key);
   if (idx >= 0) return FILTER_COLORS[idx % FILTER_COLORS.length];
   let h = 2166136261 >>> 0;
@@ -120,6 +128,16 @@ function darken(hex, amount = 0.22) {
   const b = Math.round((n & 255) * (1 - amount));
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
+
+/** Same hue, washed toward white — the pastel fill of a selected tile. */
+function tint(hex, amount = 0.88) {
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (v) => Math.round(v + (255 - v) * amount);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
+}
 const LAST_SEGMENT = "last:segment";   // segment KEY, not a page number
 const LAST_CATEGORY = "last:category"; // active filter, restored on relaunch
 const SEG_VIS = (k) => `seg:visible:${k}`;
@@ -132,6 +150,32 @@ const BOTTOM_RIBBON_HEIGHT = 60;
 // How many sections each side of the active one stay mounted (REGRESSION 16).
 // 0 = old behaviour (active only, blank neighbours). See the note at the render.
 const MOUNT_RADIUS = 1;
+// LAUNCH ORDER (owner decision 2026-10-16). At launch, build the reader's
+// section FIRST and show it; the neighbours (MOUNT_RADIUS) start building on
+// the very next frame. Same work as before, reordered: the first screen
+// appears about one section-build sooner. Trade-off accepted by the owner: a
+// swipe in the first instant after launch may meet a neighbour still being
+// built (the REGRESSION 16 "sticky swipe", for that instant only — never
+// after). Data preloading is not affected. To revert to "all three built
+// before the first screen", set this to false.
+const LAUNCH_ONE_SECTION_FIRST = true;
+
+// LAUNCH TIMING (2026-10-16). Development builds only (__DEV__): one line per
+// launch step in the Metro window, "[BOOT] +312ms primeSeen done (41ms)" —
+// time since the app's code started, and since the previous step. Never prints
+// in the Play Store build. Read with the owner's launch tests; remove or keep
+// as wanted once the launch is tuned.
+const BOOT_T0 = globalThis.performance?.now?.() ?? Date.now();
+let bootLast = BOOT_T0;
+function bootMark(label, extra) {
+  if (!__DEV__) return;
+  const now = globalThis.performance?.now?.() ?? Date.now();
+  const total = Math.round(now - BOOT_T0);
+  const step = Math.round(now - bootLast);
+  bootLast = now;
+  // eslint-disable-next-line no-console
+  console.log(`[BOOT] +${total}ms ${label} (${step}ms)`, extra ?? "");
+}
 
 // One mounted section. memo() so a TabPager re-render (tab-stripe highlight,
 // settled index, search state…) does NOT re-render every mounted section —
@@ -371,10 +415,19 @@ const CategoriesPage = memo(function CategoriesPage({
             : c.isAll
             ? !savedMode && !activeCategory
             : !savedMode && (c.key ?? c.id) === activeCategory;
+          // Selected look (owner, 2026-10-16): the whole tile takes a soft
+          // pastel of the category's own pill colour, with a thin border and
+          // label in that colour, so tile and filter pill read as one thing.
+          // All and Saved are controls, so they use a neutral grey instead.
+          const accent =
+            c.isAll || c.isSaved ? SAVED_COLOR : colorForCategory(c.key ?? c.id, categories);
           return (
           <Pressable
             key={c.id ?? c.key ?? c.name}
-            style={styles.tile}
+            style={[
+              styles.tile,
+              isActive && { backgroundColor: tint(accent), borderColor: accent },
+            ]}
             onPress={() => pick(c)}
             accessibilityRole="button"
             accessibilityState={{ selected: isActive }}
@@ -391,7 +444,6 @@ const CategoriesPage = memo(function CategoriesPage({
                 styles.tileImgWrap,
                 c.isAll && styles.tileAll,
                 c.isSaved && styles.tileSaved,
-                isActive && styles.tileActive,
               ]}
             >
               {c.isSaved ? (
@@ -404,17 +456,28 @@ const CategoriesPage = memo(function CategoriesPage({
               ) : c.isAll ? (
                 <Text style={styles.tileAllGlyph}>☰</Text>
               ) : (
+                // The WHOLE picture, centred, on the white tile (owner,
+                // 2026-10-15): category pictures are transparent
+                // illustrations, so "contain" and no grey box behind them.
                 !!c.image && (
                   <ExpoImage
                     source={{ uri: c.image }}
                     style={styles.tileImg}
-                    contentFit="cover"
+                    contentFit="contain"
                     cachePolicy="memory-disk"
                   />
                 )
               )}
             </View>
-            <Text style={[styles.tileTxt, isActive && styles.tileTxtActive]}>{c.name}</Text>
+            <Text
+              style={[
+                styles.tileTxt,
+                isActive && styles.tileTxtActive,
+                isActive && !c.isAll && !c.isSaved && { color: darken(accent, 0.15) },
+              ]}
+            >
+              {c.name}
+            </Text>
           </Pressable>
           );
         })}
@@ -451,6 +514,42 @@ function TabPagerImpl() {
   const [bootState, setBootState] = useState("loading");
   const [bootAttempt, setBootAttempt] = useState(0);
   const [index, setIndex] = useState(1);
+  // OPENING PAGE (owner, 2026-10-16). The pager used to be drawn before the
+  // section list had loaded, when Categories was its only page: every launch
+  // opened ON Categories, then slid across to the reader's section once the
+  // list arrived. Then a cover + jump was tried; the launch logs showed the
+  // jump command sometimes reached the pager before its new pages did and was
+  // lost (opened on the wrong section). Now the pager is not drawn at all
+  // until boot knows the reader's section; it is then created already ON that
+  // page (initialPage) with its pages present — no jump, no command, nothing
+  // to go wrong. null = still deciding (a plain white page shows meanwhile).
+  const [startPage, setStartPage] = useState(null);
+  // Neighbour mounting during launch: 0 until the first screen is up, then
+  // MOUNT_RADIUS for good (see LAUNCH_ONE_SECTION_FIRST).
+  const [mountRadius, setMountRadius] = useState(
+    LAUNCH_ONE_SECTION_FIRST ? 0 : MOUNT_RADIUS
+  );
+  // Launch timing marks (dev only, see bootMark).
+  useEffect(() => {
+    if (!LAUNCH_ONE_SECTION_FIRST || mountRadius === 0) return undefined;
+    // Committed render that built the neighbours; the frame after it is the
+    // end of the "a swipe might meet an unfinished page" window.
+    const raf = requestAnimationFrame(() => bootMark("NEIGHBOURS READY — swipes are smooth"));
+    return () => cancelAnimationFrame(raf);
+  }, [mountRadius]);
+  useEffect(() => {
+    bootMark("TabPager first drawn");
+  }, []);
+  useEffect(() => {
+    if (startPage === null) return undefined;
+    bootMark("pager created on the section — committed", { startPage });
+    const raf = requestAnimationFrame(() => {
+      bootMark("FIRST FRAME — reader sees the section");
+      // Very next step: build the neighbours. No pause.
+      setMountRadius(MOUNT_RADIUS);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [startPage]);
 
   // TAB-BAR / MOUNT SPLIT (2026-09-23, REGRESSION 16 step 2).
   // `stripeIndex` drives ONLY the top stripe highlight and follows the FINGER
@@ -540,26 +639,42 @@ function TabPagerImpl() {
     [segsVisible]
   );
 
-  const computeVisible = useCallback(async (segList, posMap) => {
+  // commit=false: work the list out but do not apply it — boot applies it
+  // together with the starting page, in one render (see "ONE RENDER" below).
+  const computeVisible = useCallback(async (segList, posMap, commit = true) => {
+    // ONE storage read for everything (2026-10-16). It was up to 13 reads one
+    // after another — visibility per section, the usage total, usage per
+    // section — and this runs at every launch before the reader's section can
+    // be shown. Same values, same rules, one trip.
+    const keys = [
+      ...segList.map((s) => SEG_VIS(s.key)),
+      USAGE_TOTAL,
+      ...segList.map((s) => USAGE_SEG(s.key)),
+    ];
+    let stored = {};
+    try {
+      stored = Object.fromEntries(await AsyncStorage.multiGet(keys));
+    } catch {
+      stored = {}; // unreadable: everything visible, admin order — the defaults
+    }
     const vis = [];
     for (const s of segList) {
-      const raw = await AsyncStorage.getItem(SEG_VIS(s.key));
+      const raw = stored[SEG_VIS(s.key)] ?? null;
       const isVisible = raw === null ? true : raw === "true";
       if (isVisible) vis.push(s);
     }
-    const total = parseInt((await AsyncStorage.getItem(USAGE_TOTAL)) || "0", 10) || 0;
+    const total = parseInt(stored[USAGE_TOTAL] || "0", 10) || 0;
     if (total >= 100) {
       const usage = {};
       for (const s of vis) {
-        usage[s.key] =
-          parseInt((await AsyncStorage.getItem(USAGE_SEG(s.key))) || "0", 10) || 0;
+        usage[s.key] = parseInt(stored[USAGE_SEG(s.key)] || "0", 10) || 0;
       }
       vis.sort(byUsageThenAdmin(usage, posMap));
       log("TabPager", "Applied usage-based ordering", { total });
     } else {
       vis.sort((a, b) => (posMap[a.key] ?? 0) - (posMap[b.key] ?? 0));
     }
-    setSegsVisible(vis);
+    if (commit) setSegsVisible(vis);
     return vis;
   }, []);
 
@@ -574,7 +689,14 @@ function TabPagerImpl() {
       let segList;
       let cats;
       let fromDisk = false;
+      // Where the reader was (section + filter): read NOW, alongside the rest,
+      // instead of one-by-one at the end — it decides which page to show.
+      const lastPlace = AsyncStorage.multiGet([LAST_CATEGORY, LAST_SEGMENT])
+        .then((pairs) => Object.fromEntries(pairs))
+        .catch(() => ({}));
+      bootMark("boot start");
       const disk = await loadMetaFromDisk();
+      bootMark("saved sections/categories read", { fromDisk: !!disk });
       if (!mounted) return;
       if (disk) {
         segList = disk.segments;
@@ -594,31 +716,22 @@ function TabPagerImpl() {
       // Seen sets must be in memory before any section lays out its list
       // (the feed hook orders synchronously) — a few small storage reads.
       await primeSeen(segList.map((sg) => sg.key));
+      bootMark("seen lists read");
       if (!mounted) return;
-      setBootState("ready");
-      startAds(); // sold ads (feature/ads): config, pacing, event queue — never blocks startup
-      startPush(); // notifications (feature/notifications): prompts, registration, taps — never blocks startup
-
       const pos = {};
       segList.forEach((s, i) => (pos[s.key] = i));
-      setAdminPos(pos);
-      setSegsAll(segList);
-      // "All" is a control, not a category: it clears the filter. It carries a
-      // stable id so React has a real key (both fields were null before, which
-      // made key={c.key || c.id} undefined), and isAll so the tile can render
-      // as a labelled control instead of a blank image box.
-      setCategories([
-        { id: "__all__", key: null, name: "All", image: null, position: -1, isAll: true },
-        { id: "__saved__", key: null, name: "Saved", image: null, position: -2, isSaved: true },
-        ...cats,
-      ]);
-
-      const vis = await computeVisible(segList, pos);
+      // Work out the visible sections WITHOUT applying them yet.
+      const vis = await computeVisible(segList, pos, false);
+      bootMark("visible sections worked out", { count: vis.length });
+      if (!mounted) return;
+      const { [LAST_CATEGORY]: savedCat = null, [LAST_SEGMENT]: savedSeg = null } =
+        await lastPlace;
+      bootMark("last section/filter read", { savedSeg, savedCat });
+      if (!mounted) return;
 
       // Restore the last CATEGORY FILTER, but only if it still exists — a
       // category deleted in the admin panel must not strand the reader on an
       // empty feed with no visible cause.
-      const savedCat = await AsyncStorage.getItem(LAST_CATEGORY);
       let restoredCat = null;
       if (savedCat) {
         // cats here are the real categories only — the "All" sentinel is added
@@ -626,7 +739,6 @@ function TabPagerImpl() {
         const stillExists = cats.some((c) => (c.key ?? c.id) === savedCat);
         if (stillExists) {
           restoredCat = savedCat;
-          setCategory(savedCat);
           log("NAV", "restored category filter", { category: savedCat });
         } else {
           AsyncStorage.removeItem(LAST_CATEGORY).catch(() => {});
@@ -639,15 +751,45 @@ function TabPagerImpl() {
       // last night may be a different segment this morning. Falls back to the
       // first segment when the saved one is hidden or gone. Never page 0 —
       // the app must not open on Categories.
-      const savedSeg = await AsyncStorage.getItem(LAST_SEGMENT);
       let target = 1;
       if (savedSeg) {
         const found = vis.findIndex((s) => s.key === savedSeg);
         if (found >= 0) target = found + 1;
         else log("NAV", "saved segment not visible \u2014 opening first", { segment: savedSeg });
       }
+
+      // ONE RENDER (2026-10-16). Everything the first screen needs is applied
+      // together, with no await in between, so React draws it once: the
+      // sections, the filter, and the starting page. Before, the sections
+      // were applied first — which mounted the FIRST section (page 1) whatever
+      // the reader's last section was, a wasted build of a whole section on
+      // every launch — and the page was set a few storage reads later.
+      bootMark("first screen applied — React now draws it");
+      setBootState("ready");
+      setAdminPos(pos);
+      setSegsAll(segList);
+      // "All" is a control, not a category: it clears the filter. It carries a
+      // stable id so React has a real key (both fields were null before, which
+      // made key={c.key || c.id} undefined), and isAll so the tile can render
+      // as a labelled control instead of a blank image box.
+      setCategories([
+        { id: "__all__", key: null, name: "All", image: null, position: -1, isAll: true },
+        { id: "__saved__", key: null, name: "Saved", image: null, position: -2, isSaved: true },
+        ...cats,
+      ]);
+      setSegsVisible(vis);
+      if (restoredCat) setCategory(restoredCat);
       setIndex(target);
-      requestAnimationFrame(() => pagerRef.current?.setPage?.(target));
+      setMountCenter(target);
+      setStripeIndex(target);
+      // Creates the pager, already on the reader's section (see startPage).
+      // Set once: a Retry or a later boot run never re-creates the pager.
+      setStartPage((cur) => (cur === null ? target : cur));
+
+      // Ads and notifications start after the first screen is decided, so
+      // their own storage reads never queue in front of it. Neither blocks.
+      startAds(); // sold ads (feature/ads): config, pacing, event queue
+      startPush(); // notifications (feature/notifications): prompts, registration, taps
 
       // BOOT WARM-UP (Layer 2 of the zero-loading plan). Previously only the two
       // neighbours were preloaded, so any further swipe hit a cold segment. All
@@ -974,10 +1116,14 @@ function TabPagerImpl() {
           header, invisible (owner, 2026-10-10). Other apps set it to contrast
           with their own header, as this does. */}
       <StatusBar barStyle="dark-content" />
+      {startPage === null ? (
+        // Still deciding where the reader was (a fraction of a second).
+        <View style={{ flex: 1, backgroundColor: "#fff" }} />
+      ) : (
       <PagerView
         ref={pagerRef}
         style={{ flex: 1 }}
-        initialPage={1}
+        initialPage={startPage}
         scrollEnabled={horizontalEnabled}
         onPageSelected={(e) => setIndex(e.nativeEvent.position)}
         onPageScroll={handlePageScroll}
@@ -1019,7 +1165,7 @@ function TabPagerImpl() {
         {segsVisible.map((seg, i) => {
           const Screen = SCREENS[seg.key];
           const pageIndex = i + 1;
-          const isMounted = Math.abs(pageIndex - mountCenter) <= MOUNT_RADIUS;
+          const isMounted = Math.abs(pageIndex - mountCenter) <= mountRadius;
           return (
             <View key={seg.key} style={{ flex: 1, paddingTop: TOP_SAFE_PAD }}>
               {Screen && isMounted ? (
@@ -1038,6 +1184,7 @@ function TabPagerImpl() {
           );
         })}
       </PagerView>
+      )}
 
       {/* ---- Startup: connecting / can't reach server (first launch only) ---- */}
       {(bootState === "connecting" || bootState === "failed") && (
@@ -1300,9 +1447,11 @@ const styles = StyleSheet.create({
     // why only the ACTIVE tile (it gains a border) showed its picture. The
     // image now rounds its own corners below; nothing depends on clipping.
     marginBottom: 6,
-    backgroundColor: "#eee",
+    // Transparent (was #eee, 2026-10-15): the grey box made transparent
+    // illustrations look boxed in. All and Saved set their own dark colour.
+    backgroundColor: "transparent",
   },
-  tileImg: { width: "100%", height: "100%", borderRadius: 10 },
+  tileImg: { width: "100%", height: "100%" },
   tileTxt: { fontSize: 15, fontWeight: "600", textAlign: "center" },
 
   /* "All" reads as a control, not a category with a missing picture */
@@ -1319,9 +1468,10 @@ const styles = StyleSheet.create({
   tileSavedInner: { alignItems: "center", justifyContent: "center", gap: 2 },
   tileSavedCount: { color: "#fff", fontSize: 12, fontWeight: "700" },
 
-  /* the current filter is visible at a glance */
-  tileActive: { borderWidth: 3, borderColor: "#1e88e5" },
-  tileTxtActive: { color: "#1e88e5" },
+  /* the current filter is visible at a glance: pastel fill + coloured border
+     are set inline on the tile (they depend on the category's colour); the
+     label only gets heavier here. The old 3px blue box is gone (2026-10-16). */
+  tileTxtActive: { fontWeight: "800" },
 
   /* bottom ribbon */
   /* --- active filter pill --- */

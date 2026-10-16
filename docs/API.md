@@ -68,6 +68,8 @@ GET /api/v1/segments
 
 GET /api/v1/categories
   -> data: [{ id, name, image, position }]
+  In the admin's order (Category.ordered(), since 2026-10-16) — the same
+  order as GET /api/category/all. position = place in that list, 0 first.
 
 GET /api/v1/content/:segment
   ?limit=1..20 (default 20) &cursor=<opaque> &q=<search> &category=<name|ALL>
@@ -139,6 +141,30 @@ two are. The path was kept deliberately (ADR-007) because moving it under
 reads a flat response. The six `models/` wrapper files it used to import were
 deleted the same day; `models/Category.js` and `models/SegmentControl.js` remain
 in use.
+
+Category Manager routes (flat responses, writes need the token; 2026-10-16:
+edit and reorder added, ADR-017):
+
+```
+GET    /api/category/all                  -> [ { _id, title, image, position } ] in display order
+POST   /api/category/add-with-image       multipart `title`, `image` -> 201 { category }
+                                          new category goes to the END of the order;
+                                          409 if the name exists (capitals ignored)
+PUT    /api/category/:id                  multipart `title?`, `image?` (either or both)
+                                          -> { category, movedArticles }
+                                          A rename ALSO renames `category` on every
+                                          article in all six sections (articles store
+                                          the name); a new picture replaces the old one
+                                          and the old file is deleted from S3.
+                                          409 if the new name exists.
+POST   /api/category/reorder              { ids: [every category id, in the new order] }
+                                          -> { categories }; 409 if the list does not
+                                          match the categories that exist (stale page)
+DELETE /api/category/:id                  (articles keep the name; they show under All)
+```
+
+Category pictures (`processImage` kind `category`, 2026-10-15): kept whole, never
+cropped, transparency kept, at most 512 px on the long side, WebP.
 
 ```
 POST   /api/bulk-upload/init                  -> { uploadId }
