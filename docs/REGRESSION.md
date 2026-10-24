@@ -68,7 +68,9 @@ that no longer exists.
 - [ ] Bulk Upload — import the SAME file again: 2 processed, 0 success, both
       skipped as duplicates (registry `dedupeOn`)
 - [ ] Bulk Upload — import `docs/fixtures/bulk-test-believe-longform.csv` on
-      Believe: 4 processed, 3 success, 1 error reading `image is required` on
+      Believe. SINCE 2026-10-18 (drafts): 4 processed, 4 success, 0 errors; the
+      report says row 4 "Saved as draft (picture still needed)" (it has no image).
+      Before drafts the expectation was: 3 success, 1 error reading `image is required` on
       row 4. Then check `GET /api/v1/content/believe?limit=5` shows
       `hasFullArticle: true` on "Longform Import One", `false` on Two and Three,
       the article body absent from the list, and `category` populated on all
@@ -446,6 +448,39 @@ built halfway and never connected end to end. None was caused by 2D.
     notification for an article in a DIFFERENT section: lands on that card, no
     Categories, no slide (REGRESSION 23 landing) — NOT YET CHECKED with this change.
     (e) First-ever launch (app data cleared): "Connecting…" then the first section.
+
+29. **Drafts and the publish switch (2026-10-18, ADR-019).** Admin on the backend being
+    tested. (a) Bulk Upload News with a CSV that has NO image column: all rows succeed;
+    Manage News shows them as "Draft" with a "no picture" badge; Dashboard: Live 0,
+    Drafts N. (b) The phone (pull to refresh) shows NONE of them. (c) Switch one on
+    without a picture: refused, message names it and "no picture yet"; it stays Draft.
+    (d) Edit it, add a picture, save, switch on: "Live" + "since <time>"; the phone shows
+    it after a pull; its date line shows the go-live time if "Published at" was empty,
+    else the given time. (e) Tick several (some with, some without pictures) → "Publish
+    selected": the ready ones go live, the message lists the others with reasons.
+    (f) Switch a live one off: gone from the phone after a refresh; its Read More from a
+    card already on screen says it can't load. Switch it on again: it returns to its OLD
+    place in the feed, not the top. (g) Order: of two articles, the one put live LATER is
+    first in the phone feed, whatever the upload order. (h) Bell on a draft row is
+    disabled; Notifications page with a draft chosen → "Publish it first". (i) Top 10:
+    Add with 3 pictures saves as draft; switch on → "pictures: 3 of 10". (j) Live/Drafts
+    filter on Manage; select-all ticks the page.
+
+31. **Pictures: drag and drop, and failed links (2026-10-24).** (a) Add a News draft with
+    no picture; drag a picture file onto its row in Manage: the row turns teal, the
+    picture appears in a few seconds, no confirmation. (b) Drag a photo from a news
+    article in another browser tab onto the same row: the picture is replaced. (c) A site
+    that refuses: short red message, old picture kept. (d) Drop beside the table: nothing
+    happens, the admin stays open. (e) Top 10 draft: a drop fills the first empty slot;
+    with all 10 filled, "All 10 pictures are filled". (f) Bulk Upload a CSV with one
+    working and one blocked picture link: 2 success, 0 errors; the blocked one arrives
+    as a draft with "no picture" and the report says "picture link failed".
+
+30. **Dark mode: no black flash (2026-10-18).** Phone in dark mode. With a category
+    filter on, swipe fast across all sections: white pages only, no black flash between
+    them (the loading placeholder is light). Same without a filter. Notification tap
+    with the app closed: the cover before the card is white, not black. Read More page
+    still follows the phone's theme (dark in dark mode) — unchanged on purpose.
 
 22. **News source and time (2026-10-07).** Admin → News → upload or edit: "Source" and
     "Published at" (date-time picker) appear only on News. A News card shows

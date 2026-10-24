@@ -9,10 +9,15 @@
 // logged React's "uncontrolled input" warning. The wrapper gives the form
 // `key={segment}`, so a section change builds a brand-new form with the right
 // fields from its very first render. Do not remove the key.
+//
+// DRAFTS (owner decision 2026-10-18): what this form creates is a DRAFT, not
+// seen by readers until it is switched on in Manage. The picture is optional
+// here — it can be added later in Edit — but an article cannot go live
+// without it (Top 10: all ten).
 import React, { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link as RouterLink, useParams } from "react-router-dom";
 import {
-  Box, Button, Flex, Heading, Image, Input, Select, Text, Textarea, useToast,
+  Box, Button, Flex, Heading, Image, Input, Link, Select, Text, Textarea, useToast,
 } from "@chakra-ui/react";
 import { getSegmentMeta } from "@explora/shared";
 import client from "../api/client";
@@ -61,7 +66,14 @@ function ContentUploadForm({ segment }) {
         fd.append("image", imageFile);
       }
       const res = await client.post(`/api/v1/admin/content/${segment}`, fd);
-      toast({ status: "success", title: `${meta.label} created`, description: res.data.data[meta.primary] });
+      const pictures = meta.image === "array10"
+        ? Object.values(slotFiles).filter(Boolean).length === 10
+        : !!imageFile;
+      toast({
+        status: "success",
+        title: `${meta.label} saved as a draft`,
+        description: `${res.data.data[meta.primary] || ""}${pictures ? "" : " — add its picture in Manage before putting it live"}`,
+      });
       setForm(empty); setImageFile(null); setSlotFiles({}); setPreview(null);
     } catch (e) {
       toast({
@@ -75,7 +87,10 @@ function ContentUploadForm({ segment }) {
 
   return (
     <Box maxW="720px">
-      <PageHeader title={`Add ${meta.label}`}   description="Fill in the article and pick an image. Fields marked * are required." />
+      <PageHeader
+        title={`Add ${meta.label}`}
+        description="Fields marked * are required. The article is saved as a draft; put it live from Manage."
+      />
 
       {meta.fields.map((fld) => (
         <Box key={fld.name} mb={3}>
@@ -105,7 +120,10 @@ function ContentUploadForm({ segment }) {
 
       {meta.image === "array10" ? (
         <Box mb={4}>
-          <Text fontWeight="semibold" mb={2}>10 points, each with its image *</Text>
+          <Text fontWeight="semibold" mb={1}>10 points *, each with its image</Text>
+          <Text fontSize="sm" color="gray.600" mb={2}>
+            Pictures can be added now or later in Manage; all ten are needed before it can go live.
+          </Text>
           {form.points.map((p, i) => (
             <Flex key={i} gap={2} mb={2} align="center">
               <Text w="24px" color="gray.500">{i + 1}.</Text>
@@ -119,7 +137,10 @@ function ContentUploadForm({ segment }) {
         </Box>
       ) : (
         <Box mb={4}>
-          <Text fontWeight="semibold" mb={1}>Image *</Text>
+          <Text fontWeight="semibold" mb={1}>Image</Text>
+          <Text fontSize="sm" color="gray.600" mb={2}>
+            Optional now; needed before the article can go live.
+          </Text>
           <Input type="file" accept="image/*" p={1} onChange={(e) => {
             const f = e.target.files?.[0] || null;
             setImageFile(f);
@@ -129,7 +150,12 @@ function ContentUploadForm({ segment }) {
         </Box>
       )}
 
-      <Button colorScheme="teal" onClick={submit} isLoading={busy}>Create</Button>
+      <Flex align="center" gap={4}>
+        <Button colorScheme="teal" onClick={submit} isLoading={busy}>Save as draft</Button>
+        <Link as={RouterLink} to={`/manage/${segment}`} color="teal.600" fontWeight={700} fontSize="sm">
+          Go to Manage {meta.label}
+        </Link>
+      </Flex>
     </Box>
   );
 }

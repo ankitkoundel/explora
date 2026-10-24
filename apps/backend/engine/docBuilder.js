@@ -92,4 +92,33 @@ function pickBody(cfg, body, { partial = false } = {}) {
   return { out, errors };
 }
 
-module.exports = { pickBody, applyFlags, toIsoDateTime };
+/**
+ * Why an article may NOT go live yet, as plain sentences ([] = ready).
+ * DRAFTS (owner decision 2026-10-18): saving never needs a picture, going live
+ * does. Called by the publish switch for every article it is asked to turn on,
+ * so an article without its picture can never reach a reader's phone — the app
+ * itself has no "card without a picture" design and does not need one.
+ * Works on a stored document (plain object or mongoose document).
+ */
+function publishProblems(cfg, doc) {
+  const problems = [];
+  for (const [name, def] of Object.entries(cfg.fields || {})) {
+    if (def.type === "stringArray") {
+      const count = def.length || cfg.imageArray?.count || 0;
+      const filled = (doc[name] || []).filter((v) => String(v || "").trim()).length;
+      if (count && filled !== count) problems.push(`${name}: ${filled} of ${count} filled`);
+      continue;
+    }
+    if (def.required && !String(doc[name] || "").trim()) problems.push(`${name} is empty`);
+  }
+  if (cfg.categoryRequired && !String(doc.category || "").trim()) problems.push("no category");
+  if (cfg.image?.requiredToPublish && !doc[cfg.image.field]) problems.push("no picture yet");
+  if (cfg.imageArray?.requiredToPublish) {
+    const { field, count } = cfg.imageArray;
+    const have = (doc[field] || []).filter(Boolean).length;
+    if (have !== count) problems.push(`pictures: ${have} of ${count}`);
+  }
+  return problems;
+}
+
+module.exports = { pickBody, applyFlags, toIsoDateTime, publishProblems };

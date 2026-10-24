@@ -8,6 +8,10 @@
 // WRONG: it offered `summary` for Believe It or Not, which has no summary field
 // (it has `fact`). Anyone building a spreadsheet from that hint would have had
 // every row rejected.
+//
+// Drafts (2026-10-18): every imported row is saved as a DRAFT, and picture
+// columns are optional — pictures can be added later in Manage, and are
+// needed before an article can go live.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import client from "../api/client";
 import { PageHeader } from "../components/ui";
@@ -45,6 +49,8 @@ const BulkUpload = () => {
    * the admin form handles it as a special case. That asymmetry is a symptom of
    * the registry duplication already flagged in PLAN.md; when the shared file is
    * generated from engine/registry.js this branch disappears.
+   *
+   * Since 2026-10-18 the picture columns are listed as optional (drafts).
    */
   const expected = useMemo(() => {
     const meta = getSegmentMeta(segment);
@@ -54,8 +60,11 @@ const BulkUpload = () => {
     const optional = [];
     for (const f of meta.fields || []) (f.required ? required : optional).push(f.name);
 
-    if (meta.image === "single") required.push("image");
-    if (meta.image === "array10") required.push("points1..points10", "images1..images10");
+    if (meta.image === "single") optional.unshift("image");
+    if (meta.image === "array10") {
+      required.push("points1..points10");
+      optional.unshift("images1..images10");
+    }
     (meta.categoryRequired ? required : optional).push("category");
 
     return { required: required.join(", "), optional: optional.join(", ") };
@@ -170,7 +179,7 @@ const BulkUpload = () => {
       } else {
         toast({
           title: "Bulk Upload Completed",
-          description: `Processed: ${data.processed}, Success: ${data.success}, Errors: 0${skipped}`,
+          description: `Saved as drafts: ${data.success}${skipped}. Put them live from Manage.`,
           status: "success",
         });
       }
@@ -210,7 +219,10 @@ const BulkUpload = () => {
 
   return (
     <Box maxW="900px">
-      <PageHeader title="Bulk Upload" description="Add many articles at once from a CSV or JSON file. Rows that already exist are skipped." />
+      <PageHeader
+        title="Bulk Upload"
+        description="Add many articles at once from a CSV or JSON file. Every row is saved as a draft; rows that already exist are skipped."
+      />
 
       <VStack align="stretch" spacing={4}>
         <Box>
@@ -237,7 +249,8 @@ const BulkUpload = () => {
           )}
           <Text mt={1} fontSize="xs" color="gray.500">
             Column names ignore capitals, spaces and underscores. Numbered columns
-            accept either spelling (point1 or points1).
+            accept either spelling (point1 or points1). Pictures can be left out and
+            added later in Manage; an article needs its picture before it can go live.
           </Text>
         </Box>
 
@@ -283,7 +296,7 @@ const BulkUpload = () => {
         <Box mt={4} p={4} bg="gray.50" borderRadius="md" border="1px solid #eee">
           <Heading size="sm" mb={3}>Result</Heading>
           <Text>Processed: {processed}</Text>
-          <Text>Success: {success}</Text>
+          <Text>Success (saved as drafts): {success}</Text>
           <Text>Duplicates skipped: {duplicates}</Text>
           <Text>Errors: {errors.length}</Text>
 

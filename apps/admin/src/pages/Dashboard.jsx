@@ -3,6 +3,9 @@
 // right now (notifications and ads), then content per section with a shortcut
 // to manage or add. Real numbers only (audit A9). Each part loads on its own,
 // so one failing server call never blanks the page.
+//
+// Drafts (2026-10-18): "Articles in the app" counts LIVE articles only — what
+// readers actually get. Drafts are counted separately, per section too.
 import React, { useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import {
@@ -127,13 +130,13 @@ export default function Dashboard() {
           </Cell>
           <Cell>
             <Figure
-              label="Articles in the app"
+              label="Articles in the app (live)"
               value={stats.error ? "—" : s?.total}
               hint={
                 stats.error
                   ? "Could not load"
                   : s
-                  ? `${s.categories} categories · ${uncategorized} without a category`
+                  ? `${s.drafts ?? 0} draft${s.drafts === 1 ? "" : "s"} · ${s.categories} categories · ${uncategorized} without a category`
                   : "Loading…"
               }
             />
@@ -142,7 +145,10 @@ export default function Dashboard() {
         </Grid>
       </Panel>
 
-      <Panel title="Sections" description="Uncategorised articles still show in the app; they just don't appear under any category filter.">
+      <Panel
+        title="Sections"
+        description="Live articles are in the app; drafts wait until you switch them on in Manage. Uncategorised articles still show in the app; they just don't appear under any category filter."
+      >
         {stats.error ? (
           <Text color="red.600">Could not load the numbers: {stats.error}</Text>
         ) : !s ? (
@@ -152,7 +158,8 @@ export default function Dashboard() {
             <Thead>
               <Tr>
                 <Th>Section</Th>
-                <Th isNumeric>Articles</Th>
+                <Th isNumeric>Live</Th>
+                <Th isNumeric>Drafts</Th>
                 <Th isNumeric>Without a category</Th>
                 <Th />
               </Tr>
@@ -160,10 +167,12 @@ export default function Dashboard() {
             <Tbody>
               {SEGMENTS.map((seg) => {
                 const unc = s.uncategorizedPerSegment?.[seg.key] ?? 0;
+                const drafts = s.draftsPerSegment?.[seg.key] ?? 0;
                 return (
                   <Tr key={seg.key}>
                     <Td fontWeight={600}>{seg.label}</Td>
                     <Td isNumeric>{s.perSegment?.[seg.key] ?? 0}</Td>
+                    <Td isNumeric color={drafts ? UI.ink : UI.muted}>{drafts}</Td>
                     <Td isNumeric color={unc ? UI.ink : UI.muted}>{unc}</Td>
                     <Td textAlign="right" whiteSpace="nowrap">
                       <Link as={RouterLink} to={`/manage/${seg.key}`} color="teal.600" fontWeight={700} mr={4}>

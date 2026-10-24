@@ -1,5 +1,79 @@
 # CHANGELOG
 
+## 2026-10-18 to 10-24 — Drafts: every article goes live only when switched on; feed ordered by go-live time; dark-mode black flash fixed; drag-and-drop pictures; editorial process v3.3
+
+**Drafts (owner decision 2026-10-18; ADR-019).** Every new article — Add form or Bulk
+Upload, all six sections — is saved as a DRAFT that readers never see. It goes live when
+the admin switches it on.
+- **Pictures optional on save, required to go live.** CSV rows and the Add form may come
+  without a picture (Top 10: with any number of its ten); the picture is added later in
+  Edit. The registry's `image.required` became `requiredToPublish`; the check moved from
+  the save to the publish switch (`docBuilder.publishProblems`). A picture LINK that is
+  given but cannot be downloaded still fails the row, as before. Top 10's ten POINTS stay
+  strict (ADR-008), only its pictures moved.
+- **Publish switch** (admin Manage pages): a "Live" switch on every row, "Publish
+  selected" / "Unpublish selected" for ticked rows, a select-all box, an All / Live /
+  Drafts filter, "Draft"/"Live" badges, "no picture" badge, "since <time>" under a live
+  switch. Turning on refuses articles that are not ready and names each with the reason
+  (e.g. "no picture yet", "pictures: 7 of 10"); the ready ones still go live. New route
+  `POST /api/v1/admin/content/:segment/publish { ids, published }`.
+- **Readers get live articles only**: the feed, search and the single-article (Read More)
+  request all ask for `published: true`; a draft or switched-off article is "not found".
+  No app change: the phone simply never receives drafts.
+- **Feed ordered by go-live time** (owner): new `liveAt`, set the FIRST time an article
+  goes live and kept after that (switching off to fix and on again does not move it to
+  the top). The reader feed and its cursor use `liveAt`; the admin lists still sort by
+  upload time. If a News article's "Published at" is empty when it first goes live, it is
+  filled with the go-live time, so the card's date line shows when it went live, not when
+  it was uploaded.
+- **Notifications**: an article named in a notification must be live (server refuses a
+  draft: "Publish it first"); the bell on a draft row is disabled.
+- **Dashboard**: "Articles in the app (live)" counts live articles; drafts counted
+  beside it and per section (Live / Drafts / Without a category).
+- **Add form** says "Save as draft"; **Bulk Upload** lists picture columns as optional and
+  its report says "Saved as draft (picture still needed)" where it applies.
+- **Data**: the database was emptied the same morning (all test content deleted), so no
+  existing article needed converting. New indexes (`published, liveAt`; with category)
+  are built by MongoDB on the next server start.
+- **Files**: backend `engine/registry.js`, `engine/modelFactory.js`, `engine/docBuilder.js`,
+  `engine/controller.js`, `engine/routes.js`, `engine/bulkUploadService.js`,
+  `routes/pushRoutes.js`; admin `ContentManager.jsx`, `ContentUpload.jsx`,
+  `Dashboard.jsx`, `BulkUpload.jsx`. Known gap: the Notifications page's article search
+  still lists drafts (choosing one is refused with a clear message).
+
+**Pictures (owner, 2026-10-24).**
+- **Drag and drop in Manage** (`ContentManager.jsx`): drop a picture on any row and it is
+  saved to that article at once, no confirmation. A file from the computer, or a picture
+  dragged straight from another browser tab: the browser hands over the picture's link
+  and the server fetches it (`controller.js`: updates accept `imageUrl`, plus `imageSlot`
+  for Top 10, through the same fetch/resize/thumb/S3 pipeline as bulk import). A site
+  that refuses the download gives "Couldn't get that picture… download it and drop the
+  file instead" and nothing changes. Top 10 fills its first empty slot. The row turns
+  teal while a picture hovers over it; a drop beside a row is ignored (the browser no
+  longer opens the file and leaves the admin).
+- **Bulk import: a picture link that cannot be downloaded no longer fails the row**
+  (`bulkUploadService.js`). The story is saved as a draft without that picture, and the
+  report says "picture link failed… add the picture in Manage". Tested with one working
+  and one blocked news-site link: 2 success, 0 errors.
+
+**Editorial process** (`docs/editorial/`): rulebook **v3.3 (frozen)** and the one-page
+`HOW-TO-RUN.md`. Two chats per run, each in one go after one settings card (write, then
+an independent check of the CSV alone); category definitions and a blind category check
+(the pilot's Gaza → Science mistake); a claim table behind every fact; the CSV checked
+against the finished stories; archive editions frozen at the day before the paper's date
+(no later facts, `publishedAt` = the paper's date 06:00 IST); only blocking errors stop a
+story, one fix round, rules frozen with a parking list. The CSV's `image` column stays
+empty: pictures are added in Manage (drag and drop). Replaces the earlier v1.1 rulebook
+and the starter/selection/verifier prompts.
+
+**Dark-mode black flash (owner test 2026-10-18).** With a category filter on and the
+phone in dark mode, fast section swipes flashed black between white screens. Cause: the
+loading placeholder (`SkeletonList.js`) took the PHONE's theme colours (near-black)
+while the feed is light-only; with a filter, every section shows it for a moment on
+arrival. It now always uses the light palette. The notification-tap cover in
+`TabPager.js` had the same flaw and is now always white. The Read More page still
+follows the phone's theme on purpose (unchanged).
+
 ## 2026-10-16 — QuickRead web pages live; editorial rulebook in the repo
 
 - **About, Privacy Policy and Contact pages are live** on the company website:

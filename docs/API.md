@@ -16,7 +16,7 @@ change updates this file in the same commit.
 ```
 
 Error codes in use: `UNKNOWN_SEGMENT`, `NOT_FOUND`, `BAD_ID`, `BAD_QUERY`,
-`BAD_CURSOR`, `VALIDATION`, `UPLOAD` (bad/oversized image),
+`BAD_CURSOR`, `BAD_BODY`, `PICTURE_FETCH_FAILED`, `VALIDATION`, `UPLOAD` (bad/oversized image),
 `INTERNAL`. Auth failures come from the global gate as
 `{ error, code: NO_TOKEN | BAD_TOKEN | TOKEN_EXPIRED }` with HTTP 401.
 
@@ -29,8 +29,9 @@ Per-segment content fields:
 - news / movie-minute: `title, summary, image` + `fullArticle?, readMoreUrl?`
 - news only (2026-10-07): `source?` (≤ 100 chars) and `publishedAt?` — any date-time;
   without a time zone it is read as India time (+05:30); stored and returned as ISO.
-  Empty = the app shows the upload time (`createdAt`). Lists return both. The feed is
-  still ordered by `createdAt`. Bulk CSV columns: `source`, `publishedAt`
+  Empty = the app shows the upload time (`createdAt`); since 2026-10-18 an empty value
+  is filled with the go-live time when the article first goes live. Lists return both.
+  The feed is ordered by `liveAt` (go-live time, see Drafts below). Bulk CSV columns: `source`, `publishedAt`
   (e.g. `2026-10-07 14:30`); an invalid date fails the row.
 - read-bites: `title, summary, affiliateLink?, image` + `fullArticle?`
   (no `readMoreUrl` — `affiliateLink` is this segment's external link)
@@ -39,6 +40,15 @@ Per-segment content fields:
 - top10: `title, points[10], images[10], category (required)` — no Read More
 - ALL segments additionally carry `category` (optional string, "" = uncategorized),
   `createdAt`, `updatedAt`. Items are returned with `id` (string).
+
+## Drafts and go-live (2026-10-18, ADR-019)
+
+Every content item carries `published` (boolean, default false) and `liveAt` (date or
+null). Everything created by the admin form or bulk import starts as a draft
+(`published: false`). Public endpoints return LIVE items only (`published: true`); a
+draft is `NOT_FOUND` to the app. `liveAt` is set the first time an item goes live and
+kept after that; the public feed is ordered by it. Pictures are optional on create and
+import, and required to go live (single image present; top10: all 10).
 
 ## Read More fields (2026-08-19)
 
@@ -74,11 +84,13 @@ GET /api/v1/categories
 GET /api/v1/content/:segment
   ?limit=1..20 (default 20) &cursor=<opaque> &q=<search> &category=<name|ALL>
   -> data: { items: [...] }, meta: { nextCursor: string|null, hasMore: bool }
-  Cursor pagination (createdAt+_id). NEVER counts documents. Search matches the
+  LIVE items only (2026-10-18). Newest go-live first.
+  Cursor pagination (liveAt+_id; createdAt+_id before 2026-10-18). NEVER counts documents. Search matches the
   segment's searchable fields (works for top10 too — legacy A11 bug absent here).
 
 GET /api/v1/content/:segment/:id
   -> data: item  (INCLUDES detailOnly fields, i.e. fullArticle)
+  LIVE items only (2026-10-18): a draft or switched-off item is NOT_FOUND.
   This is how Read More works: the body is fetched when a reader opens an
   article, never shipped with the feed.
 
@@ -95,7 +107,9 @@ not a code change.
 ```
 GET    /api/v1/admin/content/:segment
          ?page&limit(<=100)&q&category&sort(createdAt|updatedAt|title)&order
+         &status(all|live|draft, default all — 2026-10-18)
          -> data: { items }, meta: { page, limit, total, totalPages }
+         Items include `published` and `liveAt`.
          PROJECTED since 2026-08-19 — no detailOnly fields. 100 rows x 50k
          chars was a multi-megabyte response for a table showing a title and
          a snippet.
@@ -108,16 +122,31 @@ POST   /api/v1/admin/content/:segment            multipart: fields + image file
 PUT    /api/v1/admin/content/:segment/:id        multipart: partial fields, optional new image
 DELETE /api/v1/admin/content/:segment/:id        (deletes S3 images too, batched)
 POST   /api/v1/admin/content/:segment/bulk-delete   { ids: [1..200] }
+POST   /api/v1/admin/content/:segment/publish       { ids: [1..200], published: bool }
+         (2026-10-18) -> data: { changed, refused: [{ id, title, reasons: [..] }] }
+         published:true puts ready items live (liveAt set on first go-live;
+         an empty News publishedAt filled with the same time) and REFUSES items
+         that are not ready, naming the reasons ("no picture yet",
+         "pictures: 7 of 10", "points: 9 of 10 filled"). published:false always
+         works. Items already in the requested state are left alone.
+PUT    /api/v1/admin/content/:segment/:id  (2026-10-24, drag and drop)
+         may carry `imageUrl` (an https picture link) instead of an image file;
+         the server fetches it (same pipeline as bulk import). top10: `imageUrl`
+         + `imageSlot` (0-9) fills that slot. A refused download -> 400
+         PICTURE_FETCH_FAILED, nothing changed.
 POST   /api/auth/login                           { username, password } -> { token }
 ```
 
 top10 on v1 (since 2C): create/update use multipart fields `title`, `category`,
-`points` (JSON array of 10 strings) and files `image0..image9` (all 10 required
-on create; any subset replaces slots on update). `USE_LEGACY` no longer exists.
+`points` (JSON array of 10 strings) and files `image0..image9` (any number on
+create since 2026-10-18 — missing slots stay "" and must be filled before the item
+can go live; any subset replaces slots on update). Single-image segments: the image
+is optional on create since 2026-10-18 (needed to go live). `USE_LEGACY` no longer exists.
 
 Also since 2C:
-- `GET /api/v1/admin/stats` -> data: { total, perSegment, categories,
-  uncategorizedPerSegment } (real dashboard numbers, audit A9)
+- `GET /api/v1/admin/stats` -> data: { total, drafts, perSegment, draftsPerSegment,
+  categories, uncategorizedPerSegment } (real dashboard numbers, audit A9). Since
+  2026-10-18 `total`/`perSegment` count LIVE items; drafts are counted separately.
 - EVERYTHING under /api/v1/admin requires the Bearer token, GETs included.
 
 Since 2D: uploads are no longer blocked when a segment is disabled. Disabling a

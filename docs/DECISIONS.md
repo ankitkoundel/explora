@@ -254,3 +254,24 @@
   (A version that delayed neighbour building by 300 ms was withdrawn for this reason.)
 - **Measured, not assumed:** `[BOOT]` timing lines (development builds only). The real
   launch time must be measured on a release build before further tuning.
+
+## ADR-019 (2026-10-18): every article is a draft until switched on; pictures are needed to go live, not to save; the feed is ordered by go-live time
+- **Decision (owner):** every new article, from the Add form or Bulk Upload, in every
+  section, is saved as a draft (`published: false`) that readers never see. The admin
+  puts it live with a switch (one article) or "Publish selected" (many), and can take it
+  out the same way.
+- **Pictures:** a picture is no longer needed to SAVE an article (stories are written
+  first, pictures arranged after); it is needed to go LIVE. The publish switch refuses
+  an article without its picture (Top 10: all ten) and says why. This replaces the
+  registry's `image.required` (save-time) with `requiredToPublish` (publish-time) — the
+  rule is kept, only the moment it is checked moved. Top 10's ten points stay strict on
+  save (ADR-008 unchanged for points).
+- **Order:** the reader feed is ordered by `liveAt`, the moment an article FIRST went
+  live, not by upload time (owner). Switching an article off and on again keeps its first
+  `liveAt`, so a correction does not bump it to the top as if it were new.
+- **Why the check is on the server, not the phone:** the app has no design for a card
+  without a picture and should never need one; refusing at the switch means a reader can
+  never be shown one, whatever the admin does.
+- **Readers:** list, search and single-article requests return live articles only. A
+  notification may only point at a live article.
+

@@ -10,6 +10,12 @@
 //             { category:1, createdAt:-1 } (category filtering)
 //  - derived boolean flags (e.g. hasFullArticle) for detailOnly fields, so a
 //    feed list can report that a long body exists without carrying it
+//  - DRAFTS (owner decision 2026-10-18): `published` (default false — every
+//    new article is a draft readers never see) and `liveAt` (when it first
+//    went live; the reader feed is ordered by it). Pictures are no longer
+//    required by the schema: an article may be saved without one and get it
+//    later; the publish switch refuses to put it live until it has one
+//    (registry `requiredToPublish`, docBuilder.publishProblems).
 const mongoose = require("mongoose");
 const { REGISTRY, derivedFlags, thumbFields, dedupeFields } = require("./registry");
 
@@ -29,8 +35,10 @@ function buildSchema(cfg) {
     }
   }
 
+  // Never required by the schema since 2026-10-18 (drafts): a picture is
+  // needed to go LIVE, not to be saved. Empty string = no picture yet.
   if (cfg.image) {
-    shape[cfg.image.field] = { type: String, required: !!cfg.image.required };
+    shape[cfg.image.field] = { type: String, default: "" };
   }
   if (cfg.imageArray) {
     shape[cfg.imageArray.field] = { type: [String], default: [] };
@@ -58,13 +66,25 @@ function buildSchema(cfg) {
     default: cfg.categoryRequired ? undefined : "",
   };
 
+  // Drafts (2026-10-18). Only the admin's publish switch changes these.
+  // liveAt is set the FIRST time an article goes live and kept after that:
+  // switching an article off to fix it and on again does not move it to the
+  // top of the feed as if it were new.
+  shape.published = { type: Boolean, default: false };
+  shape.liveAt = { type: Date, default: null };
+
   const schema = new mongoose.Schema(shape, { timestamps: true });
   // Feed sort + cursor: newest first, _id as the tiebreaker (both declared
   // since Stage 2A). 2026-08-30: the category index gained the SAME tiebreaker
   // — bulk import routinely creates several rows inside one second, and
   // without _id in the index a filtered feed has to hand-sort those ties.
+  // The admin lists still sort by createdAt and use these two.
   schema.index({ createdAt: -1, _id: -1 });
   schema.index({ category: 1, createdAt: -1, _id: -1 });
+  // Reader feed since 2026-10-18: live articles only, newest go-live first,
+  // with and without a category filter.
+  schema.index({ published: 1, liveAt: -1, _id: -1 });
+  schema.index({ published: 1, category: 1, liveAt: -1, _id: -1 });
   // Duplicate check (2026-08-30): bulk import asks "does this row exist?" per
   // row, matched on the segment's dedupeOn fields. Unindexed, that is a full
   // collection scan per imported row — invisible at 86 documents, a real cost

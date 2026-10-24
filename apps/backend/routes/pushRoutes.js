@@ -16,7 +16,9 @@
 //     GET  /settings     PUT /settings
 //     GET  /             notification history, newest first
 //     POST /             { title, body, segment, itemId?, scheduledAt? }
-//                        no scheduledAt = send now
+//                        no scheduledAt = send now. An itemId must name a LIVE
+//                        article (drafts, 2026-10-18): a draft would open
+//                        nothing on the reader's phone.
 //     POST /:id/cancel   a scheduled notification
 //
 // Envelope matches /api/v1: { ok, data } / { ok: false, error: { code, message } }.
@@ -244,6 +246,11 @@ adminPushRouter.post("/", async (req, res) => {
     // (title / question; image / images[]).
     const item = await getModel(segment).findById(itemId).lean();
     if (!item) return fail(res, 400, "BAD_ITEM", "That article is not in this section");
+    // Drafts (2026-10-18): readers cannot open a draft, so a notification
+    // pointing at one would land on nothing.
+    if (!item.published) {
+      return fail(res, 400, "NOT_LIVE", "That article is a draft. Publish it first, then send the notification.");
+    }
     itemTitle = item.title || item.question || "";
     // The picture the card shows (full image), so the phone pre-loads exactly that.
     const img = item.image || (Array.isArray(item.images) ? item.images[0] : "") || item.imageThumb || "";

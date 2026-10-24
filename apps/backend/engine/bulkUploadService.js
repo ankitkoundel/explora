@@ -10,6 +10,17 @@
 // through the SAME engine/imageService pipeline — no second implementation to
 // drift.
 //
+// DRAFTS (owner decision 2026-10-18). Every imported row is saved as a DRAFT
+// (published: false) that readers never see until the admin switches it on.
+// Picture columns are OPTIONAL: a row without `image` (or with only some of
+// Top 10's images1..10) is imported, and the pictures are added later in Edit.
+// The publish switch refuses an article whose pictures are missing, so a
+// picture-less card can never reach a phone. Since 2026-10-24 a picture link
+// that cannot be downloaded (many news sites block direct downloads) no longer
+// fails the row either: the story is saved as a draft without that picture and
+// the report says "picture link failed", so one blocked link never costs a
+// story. The owner adds or swaps the picture in Manage.
+//
 // This module knows nothing about HTTP. It takes a segment key and a file on
 // disk and reports what happened to each row.
 // ============================================================================
@@ -55,7 +66,7 @@ function parseCsvFile(filePath) {
           // Strip the byte-order mark Excel likes to add, and trim. Headers are
           // NOT lowercased here any more: normalizeKey below handles matching,
           // and the untouched header is what the report file echoes back.
-          mapHeaders: ({ header }) => String(header || "").replace(/\uFEFF/g, "").trim(),
+          mapHeaders: ({ header }) => String(header || "").replace(/﻿/g, "").trim(),
           mapValues: ({ value }) => (typeof value === "string" ? value.trim() : value),
         })
       )
@@ -204,15 +215,14 @@ function buildRow(cfg, row) {
   if (category) body.category = category;
   else if (cfg.categoryRequired) errors.push("category is required");
 
-  // Image sources: described now, fetched later.
+  // Image sources: described now, fetched later. OPTIONAL since 2026-10-18
+  // (drafts): an empty picture cell means "picture comes later".
   const imageJobs = [];
   const nameHint = readCell(index, "title", "question") || "item";
 
   if (cfg.image) {
     const url = readCell(index, cfg.image.field, "imageurl", "imagelink");
-    if (!url) {
-      if (cfg.image.required) errors.push(`${cfg.image.field} is required`);
-    } else {
+    if (url) {
       imageJobs.push({
         target: cfg.image.field,
         thumbTarget: thumbFields(cfg).find((t) => !t.array)?.name,
@@ -224,27 +234,26 @@ function buildRow(cfg, row) {
   }
 
   if (cfg.imageArray) {
+    // Top 10: any of the ten picture columns may be empty; the empty slots
+    // stay "" and are filled in Edit. (Until 2026-10-18 a row needed all ten,
+    // ADR-008; the ten POINTS above are still strict.)
     const { field, count } = cfg.imageArray;
     const urls = readNumberedCells(index, field, count);
-    const filled = urls.filter((v) => v !== "").length;
-    if (filled === 0) {
-      errors.push(`all ${count} ${field} are required`);
-    } else if (filled !== count) {
-      errors.push(`missing ${field}: ${missingPositions(urls)}`);
-    } else {
-      const thumbTarget = thumbFields(cfg).find((t) => t.array)?.name;
-      urls.forEach((url, i) => {
-        imageJobs.push({
-          target: field,
-          thumbTarget,
-          slot: i,
-          url,
-          size: cfg.imageArray,
-          nameHint: `${nameHint}-${i + 1}`,
-          label: `#${i + 1}`,
-        });
+    const thumbTarget = thumbFields(cfg).find((t) => t.array)?.name;
+    body[field] = new Array(count).fill("");
+    if (thumbTarget) body[thumbTarget] = new Array(count).fill("");
+    urls.forEach((url, i) => {
+      if (!url) return;
+      imageJobs.push({
+        target: field,
+        thumbTarget,
+        slot: i,
+        url,
+        size: cfg.imageArray,
+        nameHint: `${nameHint}-${i + 1}`,
+        label: `#${i + 1}`,
       });
-    }
+    });
   }
 
   return { body, errors, imageJobs };
@@ -306,7 +315,9 @@ async function importFile({ segmentKey, filePath, originalName, uploadId, onProg
         continue;
       }
 
-      // Images last: a row rejected above costs no bandwidth.
+      // Images last: a row rejected above costs no bandwidth. A picture that
+      // cannot be downloaded is skipped (noted below), never fatal to the row.
+      const pictureFailures = [];
       for (const job of imageJobs) {
         let result;
         try {
@@ -319,7 +330,9 @@ async function importFile({ segmentKey, filePath, originalName, uploadId, onProg
           });
         } catch (e) {
           const where = job.slot === undefined ? job.target : `${job.target} ${job.slot + 1}`;
-          throw new Error(`${where}: ${e.message}`);
+          pictureFailures.push(`${where}: ${e.message}`);
+          logger.warn({ segment: segmentKey, row: rowNumber, where, err: e.message }, "bulk import picture skipped");
+          continue;
         }
         if (job.slot === undefined) {
           body[job.target] = result.url;
@@ -339,15 +352,33 @@ async function importFile({ segmentKey, filePath, originalName, uploadId, onProg
       const { out, errors: buildErrors } = pickBody(cfg, body);
       if (buildErrors.length) throw new Error(buildErrors.join("; "));
       for (const job of imageJobs) {
+        if (body[job.target] === undefined) continue; // picture skipped above
         if (out[job.target] === undefined) out[job.target] = body[job.target];
         if (job.thumbTarget && out[job.thumbTarget] === undefined)
           out[job.thumbTarget] = body[job.thumbTarget];
       }
+      // Top 10 with no picture columns at all still stores ten empty slots.
+      if (cfg.imageArray) {
+        const f = cfg.imageArray.field;
+        const tf = thumbFields(cfg).find((t) => t.array)?.name;
+        if (out[f] === undefined) out[f] = body[f];
+        if (tf && out[tf] === undefined) out[tf] = body[tf];
+      }
       applyFlags(cfg, out);
+      out.published = false; // drafts: live only when switched on in the admin
 
       await Model.create(out);
       success++;
       line.status = "ok";
+      // Say so in the report when the picture is still to come.
+      const noPicture =
+        (cfg.image && !out[cfg.image.field]) ||
+        (cfg.imageArray && (out[cfg.imageArray.field] || []).filter(Boolean).length < cfg.imageArray.count);
+      line.reason = pictureFailures.length
+        ? `Saved as draft; picture link failed (${pictureFailures.join("; ")}), add the picture in Manage`
+        : noPicture
+        ? "Saved as draft (picture still needed)"
+        : "Saved as draft";
     } catch (err) {
       errors.push({ index: rowNumber, reason: err.message, raw: row });
       line.status = "error";

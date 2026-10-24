@@ -72,6 +72,10 @@ adminRouter.post("/content/:segment", upload.any(), normalizeSingleImage, ctrl.c
 adminRouter.put("/content/:segment/:id", upload.any(), normalizeSingleImage, ctrl.updateItem);
 adminRouter.delete("/content/:segment/:id", ctrl.deleteItem);
 adminRouter.post("/content/:segment/bulk-delete", ctrl.bulkDelete);
+// Drafts (2026-10-18): the publish switch and "Publish / Unpublish selected".
+// { ids: [..], published: true|false }. Turning on refuses articles that are
+// not ready (no picture yet) and names them; see controller.setPublished.
+adminRouter.post("/content/:segment/publish", ctrl.setPublished);
 adminRouter.use((err, _req, res, next) => {
   // Only translate genuine upload errors here; everything else falls through
   // to the v1 envelope handler.

@@ -19,9 +19,18 @@
 //
 // Mirrors ItemCard's geometry deliberately. If that card's layout changes,
 // this should follow — the two are a pair.
+//
+// ALWAYS LIGHT (2026-10-18). The feed is light-only: pages, cards and the
+// "Nothing to show" screen are fixed white (SegmentPager). This placeholder
+// used the PHONE's theme, so on a dark-mode phone it painted a near-black
+// page for the moment a list was loading — a black flash between white
+// screens (owner test: fast swipes with a category filter, where every
+// section asks for its filtered list on arrival). It now always uses the
+// light palette, matching the page it sits in. The Read More page still
+// follows the phone's theme on purpose; this change does not touch it.
 import { useEffect, useRef } from "react";
 import { Animated, Platform, StatusBar, StyleSheet, useWindowDimensions, View } from "react-native";
-import { useAppTheme } from "../theme/ThemeProvider";
+import { palette } from "../theme/palette";
 
 // Matches SegmentPager's TOP_SAFE_PAD so the hero block starts where the real
 // image starts.
@@ -32,8 +41,10 @@ const TOP_SAFE_PAD =
 const HERO_SPLIT = 0.3;
 const CAPSULE_HEIGHT = 40;
 
+// The feed's colours, whatever the phone's theme (see ALWAYS LIGHT above).
+const colors = palette.light;
+
 export default function SkeletonList({ heroSplit = HERO_SPLIT }) {
-  const { colors } = useAppTheme();
   const { height } = useWindowDimensions();
   const pulse = useRef(new Animated.Value(0.55)).current;
 

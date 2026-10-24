@@ -67,6 +67,15 @@
 //                 same rows twice". NOT mirrored into packages/shared: that
 //                 mirror is for what the admin's forms display, and this is a
 //                 storage rule the client never needs.
+//   requiredToPublish (on `image` / `imageArray`) — DRAFTS (owner decision
+//                 2026-10-18). Every article is saved as a DRAFT, unseen by
+//                 readers, and goes live only when the admin switches it on.
+//                 Pictures are NOT needed to save (CSV rows and the Add form
+//                 may arrive without them and get them later in Edit); they
+//                 ARE needed to go live: the publish switch refuses an article
+//                 whose picture is missing (Top 10: all ten). This replaced
+//                 `required: true`, which refused the whole save. The check
+//                 itself lives in docBuilder.publishProblems().
 // ============================================================================
 
 const IMG_LANDSCAPE = { width: 480, height: 270 };
@@ -136,7 +145,7 @@ const REGISTRY = {
     ui: { primary: "title", secondary: "summary" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
-    image: { field: "image", ...IMG_LANDSCAPE, required: true },
+    image: { field: "image", ...IMG_LANDSCAPE, requiredToPublish: true },
   },
 
   "movie-minute": {
@@ -152,7 +161,7 @@ const REGISTRY = {
     ui: { primary: "title", secondary: "summary" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
-    image: { field: "image", ...IMG_LANDSCAPE, required: true },
+    image: { field: "image", ...IMG_LANDSCAPE, requiredToPublish: true },
   },
 
   "read-bites": {
@@ -174,7 +183,7 @@ const REGISTRY = {
     ui: { primary: "title", secondary: "summary" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
-    image: { field: "image", ...IMG_LANDSCAPE, required: true },
+    image: { field: "image", ...IMG_LANDSCAPE, requiredToPublish: true },
   },
 
   believe: {
@@ -190,7 +199,7 @@ const REGISTRY = {
     ui: { primary: "title", secondary: "fact" },
     readerShowsSummary: false,
     dedupeOn: ["title"],
-    image: { field: "image", ...IMG_LANDSCAPE, required: true },
+    image: { field: "image", ...IMG_LANDSCAPE, requiredToPublish: true },
   },
 
   "tell-me-why": {
@@ -207,7 +216,7 @@ const REGISTRY = {
     ui: { primary: "question", secondary: "answer" },
     // This segment has no title — the question is what makes a row unique.
     dedupeOn: ["question"],
-    image: { field: "image", ...IMG_LANDSCAPE, required: true },
+    image: { field: "image", ...IMG_LANDSCAPE, requiredToPublish: true },
   },
 
   top10: {
@@ -222,7 +231,7 @@ const REGISTRY = {
     // No Read More: ten points with ten images IS the long form. A reader
     // scrolls it in place rather than leaving for a longer version.
     // Array of 10 portrait images stored in `images`
-    imageArray: { field: "images", count: 10, ...IMG_PORTRAIT },
+    imageArray: { field: "images", count: 10, ...IMG_PORTRAIT, requiredToPublish: true },
     categoryRequired: true, // legacy behavior: top10 always has a category
     // The same title under two categories is a legitimate second list
     // ("Top 10 Beaches" in Travel and in Photography), so both fields count.

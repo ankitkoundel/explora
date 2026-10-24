@@ -67,6 +67,27 @@ reader's section built first (ADR-018). Built 2026-10-16. Still to do:
   - Update the editorial rulebook's category list to the 12 (project doc).
   - Later: reorder categories from real filter usage.
 
+**DRAFTS + GO-LIVE ORDER (owner, 2026-10-18; ADR-019).** Every article is saved as a
+draft and goes live only when switched on in Manage; pictures optional on save, required
+to go live; the reader feed is ordered by go-live time. Backend + admin only, no app
+change. Same commit: dark-mode black flash fixed (loading placeholder + notification
+cover always light). Built 2026-10-18. Still to do:
+  - Notifications page article search: show live articles only (today it lists drafts;
+    the server refuses one with a clear message).
+  - Rulebook / starter prompt: the import CSV may leave the picture column empty;
+    pictures are added in Manage before publishing. Base-set order: articles put live
+    together ("Publish selected") share one go-live time and keep their upload order
+    (CSV oldest first = newest story on top); one by one, put them live oldest first.
+  - Later idea (not decided): scheduled go-live (a time on a draft).
+  - DONE 2026-10-24: drag-and-drop pictures in Manage (file or another tab); a failed
+    picture link in bulk import no longer fails the row (REGRESSION 31).
+  - DONE 2026-10-24: editorial process v3.3 (frozen) + HOW-TO-RUN in docs/editorial;
+    pictures stay manual (the CSV's image column is empty).
+  - NEXT: "Check file" in Bulk Upload (code checks every countable rule before upload;
+    rulebook section 11C), before the backlog runs at full speed.
+  - Open question (owner): should News keep "seen cards go to the back" on refresh, or
+    always show newest first?
+
 **POST-MERGE QUEUE (from the 2026-08-31 sweep), in suggested order:**
   A. ~~**Diagonal-swipe steal**~~ — DONE 2026-09-08 (ADR-015). Native patch-package
      patch on pager-view's `NestedScrollableHost.kt`: horizontal parent may claim only

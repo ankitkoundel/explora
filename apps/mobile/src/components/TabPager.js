@@ -1354,9 +1354,11 @@ function TabPagerImpl() {
         onTogglePush={onTogglePush}
       />
 
-      {/* Notification tap landing: covers the feed until the card is in place. */}
+      {/* Notification tap landing: covers the feed until the card is in place.
+          Always WHITE, like the feed it covers (2026-10-18): it used the phone's
+          theme colour, so on a dark-mode phone it could flash black. */}
       {pushCover ? (
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, zIndex: 50, elevation: 50 }]} />
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#fff", zIndex: 50, elevation: 50 }]} />
       ) : null}
 
       {/* Notifications: our permission cards. */}
